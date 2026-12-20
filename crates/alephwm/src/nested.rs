@@ -8,7 +8,9 @@ use smithay::backend::input::{AbsolutePositionEvent, Event, InputEvent};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent, WinitInput};
-use smithay::reexports::calloop::EventLoop;
+use smithay::reexports::calloop::{
+    self, EventIterator, EventLoop, EventSource, Poll, PostAction, Readiness, Token, TokenFactory,
+};
 use smithay::reexports::wayland_server::Display;
 use smithay::reexports::winit::dpi::PhysicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
@@ -39,7 +41,7 @@ pub fn run(config: Arc<Config>, config_path: PathBuf) -> anyhow::Result<()> {
 
     event_loop
         .handle()
-        .insert_source(winit_loop, |event, _, state| match event {
+        .insert_source(HostWindow(winit_loop), |event, _, state| match event {
             WinitEvent::Input(event) => state.nested_input(event),
             WinitEvent::Redraw => state.nested_render(),
             WinitEvent::CloseRequested => state.signal.stop(),
@@ -123,5 +125,49 @@ impl Aleph {
         }
         self.redraw = false;
         self.send_frames();
+    }
+}
+
+/// The host window's events, ending the session when the host goes away (the plain source
+/// just stops delivering events).
+struct HostWindow(winit::WinitEventLoop);
+
+impl EventSource for HostWindow {
+    type Event = WinitEvent;
+    type Metadata = ();
+    type Ret = ();
+    type Error = std::io::Error;
+
+    const NEEDS_EXTRA_LIFECYCLE_EVENTS: bool = true;
+
+    fn process_events<F>(&mut self, readiness: Readiness, token: Token, mut callback: F) -> std::io::Result<PostAction>
+    where
+        F: FnMut(WinitEvent, &mut ()),
+    {
+        let action = self.0.process_events(readiness, token, &mut callback)?;
+        if action == PostAction::Remove {
+            callback(WinitEvent::CloseRequested, &mut ());
+        }
+        Ok(action)
+    }
+
+    fn register(&mut self, poll: &mut Poll, factory: &mut TokenFactory) -> calloop::Result<()> {
+        self.0.register(poll, factory)
+    }
+
+    fn reregister(&mut self, poll: &mut Poll, factory: &mut TokenFactory) -> calloop::Result<()> {
+        self.0.reregister(poll, factory)
+    }
+
+    fn unregister(&mut self, poll: &mut Poll) -> calloop::Result<()> {
+        self.0.unregister(poll)
+    }
+
+    fn before_sleep(&mut self) -> calloop::Result<Option<(Readiness, Token)>> {
+        self.0.before_sleep()
+    }
+
+    fn before_handle_events(&mut self, events: EventIterator<'_>) {
+        self.0.before_handle_events(events)
     }
 }

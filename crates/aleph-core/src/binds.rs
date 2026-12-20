@@ -20,6 +20,16 @@ pub struct Bindings {
     buttons: Vec<(Mods, MouseInput, String, MouseAction)>,
 }
 
+/// The modifiers to hold for a binding. With Alt as the main modifier, bindings written
+/// with Alt itself get Ctrl added, so `alt+left` (move) doesn't meet `mod+left` (pan).
+fn resolve(mods: Mods, mod_key: ModKey) -> Mods {
+    if mod_key == ModKey::Alt && mods.contains(Mods::ALT) && !mods.contains(Mods::MOD) {
+        mods | Mods::CTRL
+    } else {
+        mods.resolve(mod_key)
+    }
+}
+
 impl Bindings {
     pub fn compile(config: &Config, mod_key: ModKey) -> Bindings {
         let mut modes = HashMap::new();
@@ -28,7 +38,7 @@ impl Bindings {
         for (name, binds) in all {
             let mut compiled: Vec<KeyBind> = Vec::new();
             for (combo, bind) in binds {
-                let mods = combo.mods.resolve(mod_key);
+                let mods = resolve(combo.mods, mod_key);
                 // `mod+x` and `super+x` may meet once resolved: the later one wins
                 compiled.retain(|b| !(b.mods == mods && b.keysym == combo.keysym));
                 compiled.push(KeyBind { mods, keysym: combo.keysym, trigger: combo.to_string(), bind: bind.clone() });
@@ -39,7 +49,7 @@ impl Bindings {
             .buttons
             .iter()
             .map(|(MouseCombo { mods, input }, action)| {
-                (mods.resolve(mod_key), *input, MouseCombo { mods: *mods, input: *input }.to_string(), action.clone())
+                (resolve(*mods, mod_key), *input, MouseCombo { mods: *mods, input: *input }.to_string(), action.clone())
             })
             .collect();
         Bindings { modes, buttons }
@@ -129,5 +139,10 @@ mod tests {
         let q = keysym_from_name("q").unwrap();
         assert!(binds.key(DEFAULT_MODE, Mods::ALT, Some(q), q).is_some());
         assert!(binds.key(DEFAULT_MODE, Mods::SUPER, Some(q), q).is_none());
+        // with Alt as mod, Alt's own bindings move to Ctrl+Alt instead of colliding
+        assert_eq!(binds.button(Mods::ALT, MouseInput::Left), Some(&MouseAction::Pan));
+        assert_eq!(binds.button(Mods::CTRL | Mods::ALT, MouseInput::Left), Some(&MouseAction::Move));
+        let tab = keysym_from_name("Tab").unwrap();
+        assert!(binds.key(DEFAULT_MODE, Mods::CTRL | Mods::ALT, Some(tab), tab).is_some());
     }
 }

@@ -14,6 +14,10 @@ use smithay::input::pointer::{
     GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use std::time::Duration;
+
+use smithay::reexports::calloop::RegistrationToken;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::utils::{Logical, SERIAL_COUNTER, Serial};
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
 
@@ -33,6 +37,16 @@ pub struct InputState {
     pub suppressed_buttons: std::collections::HashSet<u32>,
     /// Scrolling accumulated towards the next scroll-binding step.
     pub scroll_acc: f64,
+    /// The bound key being held, repeating.
+    pub repeat: Option<Repeat>,
+}
+
+pub struct Repeat {
+    keycode: u32,
+    mods: Mods,
+    raw: Option<u32>,
+    modified: u32,
+    timer: RegistrationToken,
 }
 
 /// A drag the compositor runs: moving or resizing a window, or dragging the canvas.
@@ -74,25 +88,61 @@ impl Aleph {
         let state = event.state();
         let time = event.time();
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
-        keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), time, |data, mods, handle| {
+        if state == KeyState::Released && self.input.repeat.as_ref().is_some_and(|r| r.keycode == keycode.raw()) {
+            self.stop_repeat();
+        }
+        let repeat = keyboard.input(self, keycode, state, SERIAL_COUNTER.next_serial(), time, |data, mods, handle| {
             if state == KeyState::Released {
                 // the release of a key a binding took doesn't reach the app either
                 return if data.input.suppressed_keys.remove(&keycode.raw()) {
-                    FilterResult::Intercept(())
+                    FilterResult::Intercept(None)
                 } else {
                     FilterResult::Forward
                 };
             }
             let raw = handle.raw_syms().first().map(|k| k.raw());
             let modified = handle.modified_sym().raw();
-            if data.world.key_pressed(mods_of(mods), raw, modified, false, false) {
-                data.input.suppressed_keys.insert(keycode.raw());
-                FilterResult::Intercept(())
-            } else {
-                FilterResult::Forward
+            let mods = mods_of(mods);
+            match data.world.key_pressed(mods, raw, modified, false, false) {
+                Some(repeats) => {
+                    data.input.suppressed_keys.insert(keycode.raw());
+                    FilterResult::Intercept(repeats.then_some((mods, raw, modified)))
+                }
+                None => FilterResult::Forward,
             }
         });
+        if let Some(Some((mods, raw, modified))) = repeat {
+            self.start_repeat(keycode.raw(), mods, raw, modified);
+        }
         self.apply_effects();
+    }
+
+    fn start_repeat(&mut self, keycode: u32, mods: Mods, raw: Option<u32>, modified: u32) {
+        self.stop_repeat();
+        let kb = &self.config().input.keyboard;
+        let delay = Duration::from_millis(kb.repeat_delay.max(1) as u64);
+        let every = Duration::from_millis((1000 / kb.repeat_rate.max(1)) as u64);
+        let timer = self.handle.insert_source(Timer::from_duration(delay), move |_, _, state: &mut Aleph| {
+            let Some(r) = &state.input.repeat else { return TimeoutAction::Drop };
+            let (mods, raw, modified) = (r.mods, r.raw, r.modified);
+            let again = state.world.key_pressed(mods, raw, modified, true, false) == Some(true);
+            state.apply_effects();
+            if again {
+                TimeoutAction::ToDuration(every)
+            } else {
+                state.input.repeat = None;
+                TimeoutAction::Drop
+            }
+        });
+        if let Ok(timer) = timer {
+            self.input.repeat = Some(Repeat { keycode, mods, raw, modified, timer });
+        }
+    }
+
+    fn stop_repeat(&mut self) {
+        if let Some(r) = self.input.repeat.take() {
+            self.handle.remove(r.timer);
+        }
     }
 
     /// The pointer moved to a point of a screen (the backend worked out which).

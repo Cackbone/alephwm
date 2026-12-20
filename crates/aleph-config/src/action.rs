@@ -180,6 +180,21 @@ fn anchor(word: Option<&str>) -> Result<Anchor, ActionError> {
     }
 }
 
+impl Action {
+    /// Whether holding the key repeats the action when the binding doesn't say.
+    pub fn repeats_by_default(&self) -> bool {
+        matches!(
+            self,
+            Action::Focus(_)
+                | Action::Move(..)
+                | Action::Resize { .. }
+                | Action::Zoom(Zoom::In | Zoom::Out)
+                | Action::Pan(..)
+                | Action::Desktop(DesktopRef::Next | DesktopRef::Prev)
+        )
+    }
+}
+
 impl FromStr for Action {
     type Err = ActionError;
 

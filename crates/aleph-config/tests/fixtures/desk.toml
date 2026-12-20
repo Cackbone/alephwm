@@ -102,10 +102,10 @@ scale = 1.25
 "mod+shift+parenleft" = "send-to-desktop 5"
 "mod+twosuperior" = "desktop back"
 
-"XF86AudioRaiseVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ +5%", allow_when_locked = true }
-"XF86AudioLowerVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ -5%", allow_when_locked = true }
+"XF86AudioRaiseVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ +5%", allow_when_locked = true, repeat = true }
+"XF86AudioLowerVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ -5%", allow_when_locked = true, repeat = true }
 "XF86AudioMute" = { action = "spawn pactl set-sink-mute @DEFAULT_SINK@ toggle", allow_when_locked = true }
-"XF86AudioPlay" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"XF86AudioPlay" = { action = "spawn playerctl play-pause", allow_when_locked = true }
 "Print" = "spawn grim -g \"$(slurp -d)\" - | wl-copy"
 
 [mode.resize]

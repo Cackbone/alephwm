@@ -448,7 +448,8 @@ pub struct NestedOutput {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bind {
     pub action: Action,
-    /// Repeat while the key is held.
+    /// Repeat while the key is held. By default, moving, resizing, panning, zooming and
+    /// focusing repeat; other actions (starting a program, closing) don't.
     pub repeat: bool,
     /// Also works on the lock screen.
     pub allow_when_locked: bool,
@@ -457,7 +458,8 @@ pub struct Bind {
 
 impl Bind {
     pub fn new(action: Action) -> Bind {
-        Bind { action, repeat: true, allow_when_locked: false, description: None }
+        let repeat = action.repeats_by_default();
+        Bind { action, repeat, allow_when_locked: false, description: None }
     }
 }
 
@@ -465,16 +467,12 @@ impl Bind {
 #[serde(deny_unknown_fields)]
 struct BindTable {
     action: Action,
-    #[serde(default = "yes")]
-    repeat: bool,
+    #[serde(default)]
+    repeat: Option<bool>,
     #[serde(default)]
     allow_when_locked: bool,
     #[serde(default)]
     description: Option<String>,
-}
-
-fn yes() -> bool {
-    true
 }
 
 impl<'de> Deserialize<'de> for Bind {
@@ -490,9 +488,10 @@ impl<'de> Deserialize<'de> for Bind {
             }
             fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Bind, M::Error> {
                 let t = BindTable::deserialize(de::value::MapAccessDeserializer::new(map))?;
+                let repeat = t.repeat.unwrap_or_else(|| t.action.repeats_by_default());
                 Ok(Bind {
                     action: t.action,
-                    repeat: t.repeat,
+                    repeat,
                     allow_when_locked: t.allow_when_locked,
                     description: t.description,
                 })

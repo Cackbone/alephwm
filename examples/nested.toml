@@ -1,0 +1,59 @@
+# Trying AlephWM in a window: alephwm -c examples/nested.toml
+#
+# Inside the window the main modifier is Alt (the host session keeps Super), and
+# bindings written with Alt itself move to Ctrl+Alt. With the built-in mouse bindings:
+# Alt+drag pans the canvas, Alt+scroll zooms, Ctrl+Alt+drag moves a window and
+# Ctrl+Alt+right-drag resizes it. `alephwm msg binds` lists everything.
+
+[input.keyboard]
+layout = "fr"
+
+[nested]
+mod_key = "alt"
+
+# three screens side by side, shrunk to fit in a window
+[[nested.output]]
+name = "DP-1"
+size = [960, 540]
+
+[[nested.output]]
+name = "HDMI-A-2"
+size = [720, 405]
+
+[[nested.output]]
+name = "eDP-1"
+size = [640, 360]
+scale = 1.25
+
+[bindings]
+"mod+Return" = "spawn kitty"
+"mod+d" = "spawn rofi -show drun"
+"mod+shift+a" = "close"
+
+"mod+j" = "focus left"
+"mod+k" = "focus down"
+"mod+l" = "focus up"
+"mod+m" = "focus right"
+"mod+shift+j" = "move left"
+"mod+shift+k" = "move down"
+"mod+shift+l" = "move up"
+"mod+shift+m" = "move right"
+
+"mod+o" = "overview"
+"mod+agrave" = "zoom reset"
+"mod+shift+f" = "fit"
+
+"mod+ampersand" = "desktop 1"
+"mod+eacute" = "desktop 2"
+"mod+quotedbl" = "desktop 3"
+"mod+apostrophe" = "desktop 4"
+"mod+shift+ampersand" = "send-to-desktop 1"
+"mod+shift+eacute" = "send-to-desktop 2"
+"mod+shift+quotedbl" = "send-to-desktop 3"
+"mod+shift+apostrophe" = "send-to-desktop 4"
+
+[mode.resize]
+"j" = "resize -40 0"
+"m" = "resize 40 0"
+"l" = "resize 0 -40"
+"k" = "resize 0 40"

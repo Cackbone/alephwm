@@ -10,20 +10,26 @@ use crate::model::*;
 use crate::view::View;
 
 impl World {
-    /// A key was pressed. Returns whether a binding took it (the app doesn't see it).
+    /// A key was pressed (or is repeating, with `repeat`). `None` when no binding took it
+    /// (the app gets it); otherwise whether the binding repeats while the key is held.
     /// `raw` is the key's symbol on the layout's first level, `modified` the symbol typed.
-    pub fn key_pressed(&mut self, mods: Mods, raw: Option<u32>, modified: u32, repeat: bool, locked: bool) -> bool {
-        let Some(bind) = self.binds.key(&self.mode, mods, raw, modified).cloned() else {
-            return false;
-        };
+    pub fn key_pressed(
+        &mut self,
+        mods: Mods,
+        raw: Option<u32>,
+        modified: u32,
+        repeat: bool,
+        locked: bool,
+    ) -> Option<bool> {
+        let bind = self.binds.key(&self.mode, mods, raw, modified).cloned()?;
         if locked && !bind.allow_when_locked {
-            return false;
+            return None;
         }
         if repeat && !bind.repeat {
-            return true;
+            return Some(false);
         }
         let _ = self.dispatch(&bind.action);
-        true
+        Some(bind.repeat)
     }
 
     /// The mouse binding for a button or scroll with these modifiers, if any.

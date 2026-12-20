@@ -15,10 +15,8 @@ use std::str::FromStr;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-pub use action::{Action, ActionError, Direction, DesktopRef, OutputRef, Zoom};
-pub use bind::{
-    ComboError, KeyCombo, ModKey, Mods, MouseCombo, MouseInput, keysym_from_name, keysym_name,
-};
+pub use action::{Action, ActionError, DesktopRef, Direction, OutputRef, Zoom};
+pub use bind::{ComboError, KeyCombo, ModKey, Mods, MouseCombo, MouseInput, keysym_from_name, keysym_name};
 
 /// The name of the mode active when no other is.
 pub const DEFAULT_MODE: &str = "default";
@@ -607,8 +605,7 @@ pub struct WindowRule {
 
 impl WindowRule {
     pub fn matches(&self, app_id: &str, title: &str) -> bool {
-        self.app_id.as_ref().is_none_or(|m| m.matches(app_id))
-            && self.title.as_ref().is_none_or(|m| m.matches(title))
+        self.app_id.as_ref().is_none_or(|m| m.matches(app_id)) && self.title.as_ref().is_none_or(|m| m.matches(title))
     }
 }
 
@@ -784,10 +781,9 @@ impl Config {
                                 merge(&mut merged, table);
                             }
                         }
-                        Err(e) => errors.push(ConfigError {
-                            location: file.display().to_string(),
-                            message: e.to_string(),
-                        }),
+                        Err(e) => {
+                            errors.push(ConfigError { location: file.display().to_string(), message: e.to_string() })
+                        }
                     }
                 }
             }
@@ -796,10 +792,7 @@ impl Config {
             return Err(ConfigErrors(errors));
         }
         let mut config = Config::deserialize(toml::Value::Table(merged)).map_err(|e| {
-            ConfigErrors(vec![ConfigError {
-                location: path.display().to_string(),
-                message: e.to_string(),
-            }])
+            ConfigErrors(vec![ConfigError { location: path.display().to_string(), message: e.to_string() }])
         })?;
         config.validate(&mut errors);
         if !errors.is_empty() {
@@ -915,9 +908,7 @@ fn check_file(text: &str, path: &Path, errors: &mut Vec<ConfigError>) -> Option<
 
 fn include_list(table: &toml::Table) -> Vec<String> {
     match table.get("include") {
-        Some(toml::Value::Array(items)) => {
-            items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()
-        }
+        Some(toml::Value::Array(items)) => items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
         _ => Vec::new(),
     }
 }

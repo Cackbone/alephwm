@@ -140,8 +140,7 @@ impl FromStr for KeyCombo {
 
     fn from_str(text: &str) -> Result<KeyCombo, ComboError> {
         let (mods, key) = split(text.trim())?;
-        let keysym = keysym_from_name(key)
-            .ok_or_else(|| ComboError(format!("`{text}`: unknown key `{key}`")))?;
+        let keysym = keysym_from_name(key).ok_or_else(|| ComboError(format!("`{text}`: unknown key `{key}`")))?;
         Ok(KeyCombo { mods, keysym })
     }
 }
@@ -188,10 +187,7 @@ impl MouseInput {
     }
 
     pub fn is_scroll(self) -> bool {
-        matches!(
-            self,
-            MouseInput::ScrollUp | MouseInput::ScrollDown | MouseInput::ScrollLeft | MouseInput::ScrollRight
-        )
+        matches!(self, MouseInput::ScrollUp | MouseInput::ScrollDown | MouseInput::ScrollLeft | MouseInput::ScrollRight)
     }
 }
 

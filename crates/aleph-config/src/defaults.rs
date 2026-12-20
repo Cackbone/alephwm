@@ -51,10 +51,7 @@ pub fn bindings() -> BTreeMap<KeyCombo, Bind> {
     ];
     let desktops: Vec<(String, String)> = (1..=9)
         .flat_map(|n| {
-            [
-                (format!("mod+{n}"), format!("desktop {n}")),
-                (format!("mod+shift+{n}"), format!("send-to-desktop {n}")),
-            ]
+            [(format!("mod+{n}"), format!("desktop {n}")), (format!("mod+shift+{n}"), format!("send-to-desktop {n}"))]
         })
         .collect();
     entries.extend(desktops.iter().map(|(c, a)| (c.as_str(), a.as_str())));

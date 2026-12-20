@@ -108,9 +108,17 @@ pub enum Action {
     /// Move the focused window by some logical pixels on screen (default: the nudge step).
     Move(Direction, Option<f64>),
     /// Change the focused window's size by a delta, keeping an anchor in place.
-    Resize { dw: f64, dh: f64, anchor: Anchor },
+    Resize {
+        dw: f64,
+        dh: f64,
+        anchor: Anchor,
+    },
     /// Set the focused window's size, keeping an anchor in place.
-    SetSize { w: f64, h: f64, anchor: Anchor },
+    SetSize {
+        w: f64,
+        h: f64,
+        anchor: Anchor,
+    },
     /// Toggle: the window fills the usable area at zoom 1.
     Fit,
     /// Toggle: the window grows into the free space around it.
@@ -157,8 +165,9 @@ fn desktop_number(word: &str) -> Result<u8, ActionError> {
 
 fn direction(word: Option<&str>, action: &str) -> Result<Direction, ActionError> {
     match word {
-        Some(w) => Direction::parse(w)
-            .map_or_else(|| err(format!("{action}: `{w}` is not left, right, up or down")), Ok),
+        Some(w) => {
+            Direction::parse(w).map_or_else(|| err(format!("{action}: `{w}` is not left, right, up or down")), Ok)
+        }
         None => err(format!("{action} needs a direction: left, right, up or down")),
     }
 }
@@ -166,10 +175,8 @@ fn direction(word: Option<&str>, action: &str) -> Result<Direction, ActionError>
 fn anchor(word: Option<&str>) -> Result<Anchor, ActionError> {
     match word {
         None => Ok(Anchor::TopLeft),
-        Some(w) => Anchor::from_name(w).map_or_else(
-            || err(format!("`{w}` is not an anchor (top-left, top, …, bottom-right)")),
-            Ok,
-        ),
+        Some(w) => Anchor::from_name(w)
+            .map_or_else(|| err(format!("`{w}` is not an anchor (top-left, top, …, bottom-right)")), Ok),
     }
 }
 
@@ -205,11 +212,7 @@ impl FromStr for Action {
                     [w] => Direction::parse(w).map_or(OutputRef::Name(w.to_string()), OutputRef::Dir),
                     _ => return err(format!("{verb} needs a direction or an output name")),
                 };
-                Ok(if verb == "focus-output" {
-                    Action::FocusOutput(target)
-                } else {
-                    Action::SendToOutput(target)
-                })
+                Ok(if verb == "focus-output" { Action::FocusOutput(target) } else { Action::SendToOutput(target) })
             }
             "move" | "pan" => {
                 let dir = direction(words.first().copied(), verb)?;
@@ -361,10 +364,7 @@ mod tests {
 
     #[test]
     fn bad_actions_say_why() {
-        assert_eq!(
-            "desktop 12".parse::<Action>().unwrap_err().to_string(),
-            "desktop numbers go from 1 to 9, not `12`"
-        );
+        assert_eq!("desktop 12".parse::<Action>().unwrap_err().to_string(), "desktop numbers go from 1 to 9, not `12`");
         assert_eq!(
             "focus sideways".parse::<Action>().unwrap_err().to_string(),
             "focus: `sideways` is not left, right, up or down"

@@ -162,7 +162,10 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Response {
-    Version { compositor: String, protocol: u32 },
+    Version {
+        compositor: String,
+        protocol: u32,
+    },
     State(State),
     Focused(Option<WindowInfo>),
     Binds(Vec<BindInfo>),
@@ -267,23 +270,49 @@ pub enum Event {
     /// Sent first on a new subscription.
     Snapshot(State),
     WindowOpened(WindowInfo),
-    WindowClosed { id: u64 },
+    WindowClosed {
+        id: u64,
+    },
     /// Title, app id, geometry or state changed.
     WindowChanged(WindowInfo),
-    FocusChanged { id: Option<u64> },
+    FocusChanged {
+        id: Option<u64>,
+    },
     /// The desktop shown on an output changed.
-    DesktopChanged { output: String, desktop: u64 },
+    DesktopChanged {
+        output: String,
+        desktop: u64,
+    },
     /// Desktops were created, dropped, or moved between screens.
-    DesktopsChanged { desktops: Vec<DesktopInfo> },
+    DesktopsChanged {
+        desktops: Vec<DesktopInfo>,
+    },
     /// A view started moving to a new target.
-    ViewChanged { output: String, desktop: u64, view: ViewInfo },
+    ViewChanged {
+        output: String,
+        desktop: u64,
+        view: ViewInfo,
+    },
     /// A view reached its target.
-    ViewSettled { output: String, desktop: u64, view: ViewInfo },
-    ModeChanged { mode: String },
+    ViewSettled {
+        output: String,
+        desktop: u64,
+        view: ViewInfo,
+    },
+    ModeChanged {
+        mode: String,
+    },
     OutputAdded(OutputInfo),
-    OutputRemoved { name: String },
-    UrgentChanged { id: u64, urgent: bool },
-    ConfigReloaded { error: Option<String> },
+    OutputRemoved {
+        name: String,
+    },
+    UrgentChanged {
+        id: u64,
+        urgent: bool,
+    },
+    ConfigReloaded {
+        error: Option<String>,
+    },
 }
 
 /// The kinds of [`Event`], to filter a subscription.
@@ -368,8 +397,7 @@ impl Client {
     /// Connects to the running compositor (see [`socket_path`]).
     pub fn connect() -> Result<Client, ClientError> {
         let path = socket_path()?;
-        let stream =
-            UnixStream::connect(&path).map_err(|source| ClientError::Connect { path, source })?;
+        let stream = UnixStream::connect(&path).map_err(|source| ClientError::Connect { path, source })?;
         let writer = stream.try_clone()?;
         Ok(Client { reader: BufReader::new(stream), writer })
     }
@@ -420,8 +448,7 @@ mod tests {
     #[test]
     fn requests_read_as_documented() {
         let request: Request =
-            serde_json::from_str(r#"{"action":{"action":"focus left","target":{"output":"DP-1"}}}"#)
-                .unwrap();
+            serde_json::from_str(r#"{"action":{"action":"focus left","target":{"output":"DP-1"}}}"#).unwrap();
         assert_eq!(
             request,
             Request::Action {

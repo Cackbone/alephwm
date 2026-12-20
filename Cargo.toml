@@ -19,6 +19,16 @@ serde_json = "1"
 thiserror = "2"
 toml = "0.8"
 xkbcommon = { version = "0.9", default-features = false }
+anyhow = "1"
+png = "0.17"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.dependencies.smithay]
+git = "https://github.com/Smithay/smithay.git"
+rev = "ac5991ed2ac4280bf2af99003f21279dc7a9275f"
+default-features = false
+features = ["backend_winit", "renderer_gl", "wayland_frontend", "desktop"]
 
 [profile.release]
 debug = "line-tables-only"

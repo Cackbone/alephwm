@@ -1,0 +1,244 @@
+//! Where frames go and input comes from. Only the nested backend (a window in another
+//! session) exists so far.
+
+use smithay::backend::renderer::damage::OutputDamageTracker;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::winit::WinitGraphicsBackend;
+use smithay::input::pointer::CursorImageStatus;
+use smithay::reexports::winit::dpi::PhysicalPosition;
+use std::time::Duration;
+
+use aleph_config::Config;
+use aleph_core::OutputIdentity;
+use smithay::backend::egl::EGLDevice;
+use smithay::backend::renderer::element::solid::SolidColorBuffer;
+use smithay::backend::renderer::{ImportDma, ImportMemWl};
+use smithay::desktop::layer_map_for_output;
+use smithay::output::{Mode, Output, PhysicalProperties, Scale, Subpixel};
+use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
+use smithay::wayland::dmabuf::DmabufFeedbackBuilder;
+
+use crate::state::{Aleph, Screen};
+
+pub enum Backend {
+    Nested(Box<Nested>),
+    Headless(Box<crate::headless::Headless>),
+}
+
+/// A screen to create: its name, where it is drawn and where it sits in the layout.
+pub struct Placed {
+    pub name: String,
+    pub region: Rectangle<i32, Physical>,
+    pub layout: aleph_core::Rect,
+    pub scale: f64,
+}
+
+/// The nested screens of the configuration side by side, tops aligned; and the size of
+/// the frame holding them all.
+pub fn place_screens(config: &Config) -> (Vec<Placed>, Size<i32, Physical>) {
+    let mut specs: Vec<(String, f64, f64, f64)> =
+        config.nested.outputs.iter().map(|o| (o.name.clone(), o.size[0] as f64, o.size[1] as f64, o.scale)).collect();
+    if specs.is_empty() {
+        specs.push(("nested-1".into(), 1280.0, 800.0, 1.0));
+    }
+    let mut placed = Vec::new();
+    let (mut x, mut lx, mut height) = (0, 0.0, 0);
+    for (name, w, h, scale) in specs {
+        let pw = (w * scale).round() as i32;
+        let ph = (h * scale).round() as i32;
+        placed.push(Placed {
+            name,
+            region: Rectangle::new((x, 0).into(), (pw, ph).into()),
+            layout: aleph_core::Rect::new(lx, 0.0, w, h),
+            scale,
+        });
+        x += pw;
+        lx += w;
+        height = height.max(ph);
+    }
+    (placed, (x, height).into())
+}
+
+pub struct Nested {
+    pub graphics: WinitGraphicsBackend<GlesRenderer>,
+    pub damage: OutputDamageTracker,
+    /// The frame holding all the screens.
+    pub size: Size<i32, Physical>,
+    /// The host's cursor as last set, to avoid setting it every frame.
+    pub host_cursor: Option<String>,
+}
+
+impl Backend {
+    pub fn renderer(&mut self) -> &mut GlesRenderer {
+        match self {
+            Backend::Nested(n) => n.graphics.renderer(),
+            Backend::Headless(h) => &mut h.renderer,
+        }
+    }
+
+    pub fn request_redraw(&self) {
+        match self {
+            Backend::Nested(n) => n.graphics.window().request_redraw(),
+            Backend::Headless(_) => {}
+        }
+    }
+
+    /// Moves the host's pointer too, where the host allows it.
+    pub fn warp_host_cursor(&mut self, origin: Point<i32, Physical>, scale: f64, at: aleph_core::Point) {
+        match self {
+            Backend::Nested(n) => {
+                let x = origin.x as f64 + at.x * scale;
+                let y = origin.y as f64 + at.y * scale;
+                let _ = n.graphics.window().set_cursor_position(PhysicalPosition::new(x, y).into());
+            }
+            Backend::Headless(_) => {}
+        }
+    }
+
+    /// Shows the cursor an app asked for (the host draws named cursors).
+    pub fn set_cursor(&mut self, status: &CursorImageStatus) {
+        match self {
+            Backend::Nested(n) => {
+                let want = match status {
+                    CursorImageStatus::Hidden | CursorImageStatus::Surface(_) => "hidden".to_string(),
+                    CursorImageStatus::Named(icon) => icon.name().to_string(),
+                };
+                if n.host_cursor.as_deref() == Some(want.as_str()) {
+                    return;
+                }
+                let window = n.graphics.window();
+                match status {
+                    CursorImageStatus::Named(icon) => {
+                        window.set_cursor_visible(true);
+                        window.set_cursor((*icon).into());
+                    }
+                    _ => window.set_cursor_visible(false),
+                }
+                n.host_cursor = Some(want);
+            }
+            Backend::Headless(_) => {}
+        }
+    }
+}
+
+impl Aleph {
+    /// Buffer formats the renderer takes, for shared-memory and GPU buffers.
+    pub fn init_buffers(&mut self) {
+        let formats = self.backend.renderer().shm_formats().collect::<Vec<_>>();
+        self.shm_state.update_formats(formats);
+        let renderer = self.backend.renderer();
+        let formats = renderer.dmabuf_formats();
+        // telling clients which GPU renders lets them (Xwayland included) use it too
+        let device = EGLDevice::device_for_display(renderer.egl_context().display())
+            .ok()
+            .and_then(|d| d.render_device_path().ok())
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| std::os::unix::fs::MetadataExt::rdev(&m));
+        let feedback = device.and_then(|dev| DmabufFeedbackBuilder::new(dev, formats.clone()).build().ok());
+        self.dmabuf_global = Some(match feedback {
+            Some(feedback) => self.dmabuf_state.create_global_with_default_feedback::<Aleph>(&self.dh, &feedback),
+            None => self.dmabuf_state.create_global::<Aleph>(&self.dh, formats),
+        });
+    }
+
+    /// Creates the screens: Wayland outputs for clients and outputs of the World.
+    pub fn add_screens(&mut self, placed: Vec<Placed>) {
+        for p in placed {
+            let output = Output::new(
+                p.name.clone(),
+                PhysicalProperties {
+                    size: (0, 0).into(),
+                    subpixel: Subpixel::Unknown,
+                    make: "AlephWM".into(),
+                    model: "virtual".into(),
+                    serial_number: p.name.clone(),
+                },
+            );
+            let mode = Mode { size: p.region.size, refresh: 60_000 };
+            output.change_current_state(
+                Some(mode),
+                Some(Transform::Normal),
+                Some(Scale::Fractional(p.scale)),
+                Some((p.layout.x as i32, p.layout.y as i32).into()),
+            );
+            output.set_preferred(mode);
+            let global = output.create_global::<Aleph>(&self.dh);
+            let identity = OutputIdentity {
+                connector: p.name.clone(),
+                make: "AlephWM".into(),
+                model: "virtual".into(),
+                serial: p.name.clone(),
+            };
+            let id = self.world.output_connected(identity.clone(), p.layout, p.scale);
+            self.screens.push(Screen {
+                id,
+                identity,
+                output,
+                global: Some(global),
+                region: p.region,
+                scale: p.scale,
+                layout: p.layout,
+                background: SolidColorBuffer::default(),
+            });
+        }
+        self.apply_effects();
+    }
+
+    /// Frame callbacks for what was just shown.
+    pub fn send_frames(&mut self) {
+        let time = self.start.elapsed();
+        let throttle = Some(Duration::from_secs(1));
+        for screen in self.screens.iter().filter(|s| s.plugged()) {
+            let output = screen.output.clone();
+            for v in self.world.visible_windows(screen.id) {
+                if let Some(win) = self.win(v.window) {
+                    win.window.send_frame(&output, time, throttle, |_, _| Some(output.clone()));
+                }
+            }
+            for layer in layer_map_for_output(&output).layers() {
+                layer.send_frame(&output, time, throttle, |_, _| Some(output.clone()));
+            }
+            if let CursorImageStatus::Surface(surface) = &self.cursor {
+                smithay::desktop::utils::send_frames_surface_tree(surface, &output, time, throttle, |_, _| {
+                    Some(output.clone())
+                });
+            }
+        }
+    }
+
+    /// Acts as if a screen were unplugged.
+    pub fn unplug(&mut self, name: &str) -> Result<(), String> {
+        let screen =
+            self.screens.iter_mut().find(|s| s.identity.connector == name).ok_or(format!("no output {name}"))?;
+        let Some(global) = screen.global.take() else { return Err(format!("{name} is already unplugged")) };
+        self.dh.remove_global::<Aleph>(global);
+        let (id, output) = (screen.id, screen.output.clone());
+        let layers: Vec<_> = layer_map_for_output(&output).layers().cloned().collect();
+        for layer in layers {
+            layer.layer_surface().send_close();
+            layer_map_for_output(&output).unmap_layer(&layer);
+        }
+        self.world.output_disconnected(id);
+        self.apply_effects();
+        self.redraw = true;
+        Ok(())
+    }
+
+    /// Plugs back a screen unplugged with [`Aleph::unplug`].
+    pub fn plug(&mut self, name: &str) -> Result<(), String> {
+        let i = self.screens.iter().position(|s| s.identity.connector == name).ok_or(format!("no output {name}"))?;
+        if self.screens[i].plugged() {
+            return Err(format!("{name} is already plugged in"));
+        }
+        let global = self.screens[i].output.create_global::<Aleph>(&self.dh);
+        let (identity, layout, scale) =
+            (self.screens[i].identity.clone(), self.screens[i].layout, self.screens[i].scale);
+        let id = self.world.output_connected(identity, layout, scale);
+        let screen = &mut self.screens[i];
+        screen.global = Some(global);
+        screen.id = id;
+        self.apply_effects();
+        self.redraw = true;
+        Ok(())
+    }
+}

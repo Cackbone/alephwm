@@ -65,11 +65,38 @@ pub enum Request {
         #[serde(default)]
         anchor: Anchor,
     },
+    /// Focus a window, showing it: its screen switches to its desktop if needed.
+    FocusWindow { window: u64 },
     /// Turn the connection into an event stream. An empty list means every event.
     Subscribe {
         #[serde(default)]
         events: Vec<EventKind>,
     },
+    /// Testing aids.
+    Debug(DebugRequest),
+}
+
+/// Requests for trying things out, mostly in a nested session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", tag = "command")]
+pub enum DebugRequest {
+    /// Act as if this output were unplugged.
+    Unplug { output: String },
+    /// Plug back an output unplugged with `unplug`.
+    Plug { output: String },
+    /// Move the pointer to a point of an output (its logical coordinates).
+    Pointer { output: String, x: f64, y: f64 },
+    /// Press and release a mouse button (`left`, `right`, `middle`) where the pointer is.
+    Click {
+        #[serde(default = "left")]
+        button: String,
+    },
+    /// Save what the screens show as a PNG file.
+    Screenshot { path: String },
+}
+
+fn left() -> String {
+    "left".into()
 }
 
 /// What an action applies to. Unset fields mean "the focused one".

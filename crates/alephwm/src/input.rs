@@ -1,0 +1,444 @@
+//! Keyboard and pointer input: bindings first, then the apps.
+
+use aleph_config::{Mods, MouseAction, MouseInput};
+use aleph_core::layout::Edges;
+use aleph_core::{OutputId, Point, WindowId};
+use smithay::backend::input::{
+    Axis, AxisSource, ButtonState, Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent,
+    PointerButtonEvent,
+};
+use smithay::input::keyboard::{FilterResult, ModifiersState};
+use smithay::input::pointer::{
+    AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
+    GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
+    GestureSwipeUpdateEvent, GrabStartData, MotionEvent, PointerGrab, PointerInnerHandle, RelativeMotionEvent,
+};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::{Logical, SERIAL_COUNTER, Serial};
+use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer};
+
+use crate::state::Aleph;
+
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+const BTN_MIDDLE: u32 = 0x112;
+const BTN_SIDE: u32 = 0x113;
+const BTN_EXTRA: u32 = 0x114;
+
+/// Input bookkeeping.
+#[derive(Default)]
+pub struct InputState {
+    /// Keys and buttons a binding took: their release is not sent to the app either.
+    pub suppressed_keys: std::collections::HashSet<u32>,
+    pub suppressed_buttons: std::collections::HashSet<u32>,
+    /// Scrolling accumulated towards the next scroll-binding step.
+    pub scroll_acc: f64,
+}
+
+/// A drag the compositor runs: moving or resizing a window, or dragging the canvas.
+pub struct Drag {
+    pub window: Option<WindowId>,
+    pub kind: DragKind,
+    /// The screen it started on: resize and pan deltas use its coordinates.
+    pub output: OutputId,
+    pub last: Point,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum DragKind {
+    Move,
+    Resize,
+    Pan,
+}
+
+fn mods_of(m: &ModifiersState) -> Mods {
+    let mut out = Mods::NONE;
+    if m.shift {
+        out |= Mods::SHIFT;
+    }
+    if m.ctrl {
+        out |= Mods::CTRL;
+    }
+    if m.alt {
+        out |= Mods::ALT;
+    }
+    if m.logo {
+        out |= Mods::SUPER;
+    }
+    out
+}
+
+impl Aleph {
+    pub fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+        let keycode = event.key_code();
+        let state = event.state();
+        let time = event.time();
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        keyboard.input::<(), _>(self, keycode, state, SERIAL_COUNTER.next_serial(), time, |data, mods, handle| {
+            if state == KeyState::Released {
+                // the release of a key a binding took doesn't reach the app either
+                return if data.input.suppressed_keys.remove(&keycode.raw()) {
+                    FilterResult::Intercept(())
+                } else {
+                    FilterResult::Forward
+                };
+            }
+            let raw = handle.raw_syms().first().map(|k| k.raw());
+            let modified = handle.modified_sym().raw();
+            if data.world.key_pressed(mods_of(mods), raw, modified, false, false) {
+                data.input.suppressed_keys.insert(keycode.raw());
+                FilterResult::Intercept(())
+            } else {
+                FilterResult::Forward
+            }
+        });
+        self.apply_effects();
+    }
+
+    /// The pointer moved to a point of a screen (the backend worked out which).
+    pub fn pointer_moved_to(&mut self, output: OutputId, at: Point, time: InputTime) {
+        let Some(location) = self.to_global(output, at) else { return };
+        let under = self.surface_under(output, at);
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        if !pointer.is_grabbed() {
+            let over = under.as_ref().and_then(|u| u.window);
+            self.world.pointer_motion_over(output, at, over);
+            self.apply_effects();
+        }
+        let focus = under.map(|u| (u.surface, u.origin));
+        pointer.motion(self, focus, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+        self.redraw = true;
+    }
+
+    pub fn on_button<I: InputBackend>(&mut self, event: I::PointerButtonEvent) {
+        self.button(event.button_code(), event.state(), event.time());
+    }
+
+    /// A press and a release, for tests driven over IPC.
+    pub fn debug_click(&mut self, button: &str) -> Result<(), String> {
+        let code = match button {
+            "left" => BTN_LEFT,
+            "right" => BTN_RIGHT,
+            "middle" => BTN_MIDDLE,
+            other => return Err(format!("unknown button {other}")),
+        };
+        self.button(code, ButtonState::Pressed, InputTime::now());
+        self.button(code, ButtonState::Released, InputTime::now());
+        Ok(())
+    }
+
+    fn button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let serial = SERIAL_COUNTER.next_serial();
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        if state == ButtonState::Pressed && !pointer.is_grabbed() {
+            if self.button_binding(button, serial) {
+                self.input.suppressed_buttons.insert(button);
+                return;
+            }
+            self.click_focus();
+        } else if state == ButtonState::Released && self.input.suppressed_buttons.remove(&button) {
+            return;
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial, time });
+        pointer.frame(self);
+    }
+
+    /// A button press with modifiers held: a mouse binding may take it.
+    fn button_binding(&mut self, button: u32, serial: Serial) -> bool {
+        let input = match button {
+            BTN_LEFT => MouseInput::Left,
+            BTN_RIGHT => MouseInput::Right,
+            BTN_MIDDLE => MouseInput::Middle,
+            BTN_SIDE => MouseInput::Side,
+            BTN_EXTRA => MouseInput::Extra,
+            _ => return false,
+        };
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let mods = mods_of(&keyboard.modifier_state());
+        let Some(action) = self.world.mouse_binding(mods, input) else { return false };
+        let Some((output, at)) = self.world.pointer() else { return false };
+        let window = self.world.window_at(output, at);
+        match action {
+            MouseAction::Move | MouseAction::Resize => {
+                let Some(id) = window else { return true };
+                let kind = if action == MouseAction::Move { DragKind::Move } else { DragKind::Resize };
+                self.begin_drag(Some(id), kind, output, at, serial);
+            }
+            MouseAction::Pan => self.begin_drag(None, DragKind::Pan, output, at, serial),
+            MouseAction::Action(a) => {
+                let _ = self.world.dispatch_at_pointer(&a, output, at);
+                self.apply_effects();
+            }
+        }
+        true
+    }
+
+    fn begin_drag(&mut self, window: Option<WindowId>, kind: DragKind, output: OutputId, at: Point, serial: Serial) {
+        match (kind, window) {
+            (DragKind::Move, Some(id)) => self.world.begin_move(id, output, at),
+            (DragKind::Resize, Some(id)) => {
+                let edges = self.world.edges_near(id, at);
+                self.world.begin_resize(id, edges, at);
+            }
+            _ => {}
+        }
+        if let Some(id) = window {
+            self.world.focus_window(id).ok();
+        }
+        self.apply_effects();
+        self.drag = Some(Drag { window, kind, output, last: at });
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        let start = GrabStartData { focus: None, button: BTN_LEFT, location: pointer.current_location() };
+        pointer.set_grab(self, DragGrab { start }, serial, Focus::Clear);
+    }
+
+    /// An app asked to be moved or resized (its title bar or edge was dragged).
+    pub fn start_client_drag(&mut self, id: WindowId, serial: Serial, edges: Option<Edges>) {
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        if !pointer.has_grab(serial) {
+            return;
+        }
+        let Some((output, at)) = self.world.pointer() else { return };
+        match edges {
+            None => self.world.begin_move(id, output, at),
+            Some(edges) => self.world.begin_resize(id, edges, at),
+        }
+        let kind = if edges.is_some() { DragKind::Resize } else { DragKind::Move };
+        self.drag = Some(Drag { window: Some(id), kind, output, last: at });
+        let start = pointer.grab_start_data().unwrap_or(GrabStartData {
+            focus: None,
+            button: BTN_LEFT,
+            location: pointer.current_location(),
+        });
+        pointer.set_grab(self, DragGrab { start }, serial, Focus::Clear);
+        self.apply_effects();
+    }
+
+    fn drag_motion(&mut self, location: smithay::utils::Point<f64, Logical>) {
+        let Some(drag) = &self.drag else { return };
+        let (kind, window, origin_output, last) = (drag.kind, drag.window, drag.output, drag.last);
+        let Some((output, at)) = self.locate(location) else { return };
+        // resize and pan keep measuring on the screen they started on
+        let on_origin = self
+            .screen(origin_output)
+            .map(|s| Point::new(location.x - s.layout.x, location.y - s.layout.y))
+            .unwrap_or(at);
+        match (kind, window) {
+            (DragKind::Move, Some(id)) => self.world.update_move(id, output, at),
+            (DragKind::Resize, Some(id)) => self.world.update_resize(id, on_origin),
+            (DragKind::Pan, _) => self.world.pan_by(origin_output, on_origin.x - last.x, on_origin.y - last.y),
+            _ => {}
+        }
+        if let Some(d) = &mut self.drag {
+            d.last = on_origin;
+        }
+        self.world.pointer_motion_over(output, at, None);
+        self.apply_effects();
+    }
+
+    fn drag_end(&mut self) {
+        if let Some(drag) = self.drag.take()
+            && let Some(id) = drag.window
+        {
+            self.world.end_grab(id);
+            self.apply_effects();
+        }
+    }
+
+    /// A click focuses what it lands on: a window, or a panel that takes the keyboard.
+    fn click_focus(&mut self) {
+        let Some((output, at)) = self.world.pointer() else { return };
+        let under = self.surface_under(output, at);
+        if let Some(layer) = under.as_ref().and_then(|u| u.layer.as_ref()) {
+            let wants = layer.cached_state().keyboard_interactivity != KeyboardInteractivity::None;
+            if wants {
+                self.layer_focus = Some(layer.wl_surface().clone());
+                self.update_keyboard_focus();
+            }
+            return;
+        }
+        // leaving a launcher by clicking elsewhere, unless it holds the keyboard exclusively
+        if let Some(l) = self.layer_focus.clone() {
+            let exclusive = self.screens.iter().any(|s| {
+                let map = smithay::desktop::layer_map_for_output(&s.output);
+                map.layers().any(|layer| {
+                    layer.wl_surface() == &l
+                        && matches!(layer.layer(), Layer::Top | Layer::Overlay)
+                        && layer.cached_state().keyboard_interactivity == KeyboardInteractivity::Exclusive
+                })
+            });
+            if exclusive {
+                return;
+            }
+            self.layer_focus = None;
+        }
+        self.world.pointer_click_over(output, at, under.and_then(|u| u.window));
+        self.apply_effects();
+        self.update_keyboard_focus();
+    }
+
+    pub fn on_axis<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
+        let source = event.source();
+        let h = event
+            .amount(Axis::Horizontal)
+            .unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 / 120.0);
+        let v = event
+            .amount(Axis::Vertical)
+            .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
+        // a scroll binding?
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let mods = mods_of(&keyboard.modifier_state());
+        if mods != Mods::NONE
+            && let Some((output, at)) = self.world.pointer()
+        {
+            let input = if v < 0.0 {
+                Some(MouseInput::ScrollUp)
+            } else if v > 0.0 {
+                Some(MouseInput::ScrollDown)
+            } else if h < 0.0 {
+                Some(MouseInput::ScrollLeft)
+            } else if h > 0.0 {
+                Some(MouseInput::ScrollRight)
+            } else {
+                None
+            };
+            if let Some(input) = input
+                && let Some(action) = self.world.mouse_binding(mods, input)
+            {
+                let amount = if v != 0.0 { v.abs() } else { h.abs() };
+                self.input.scroll_acc += amount;
+                while self.input.scroll_acc >= 15.0 {
+                    self.input.scroll_acc -= 15.0;
+                    if let MouseAction::Action(a) = &action {
+                        let _ = self.world.dispatch_at_pointer(a, output, at);
+                    }
+                }
+                self.apply_effects();
+                return;
+            }
+        }
+        self.input.scroll_acc = 0.0;
+        let mut frame = AxisFrame::new(event.time()).source(source);
+        if h != 0.0 {
+            frame = frame.value(Axis::Horizontal, h);
+            if let Some(d) = event.amount_v120(Axis::Horizontal) {
+                frame = frame.v120(Axis::Horizontal, d as i32);
+            }
+        }
+        if v != 0.0 {
+            frame = frame.value(Axis::Vertical, v);
+            if let Some(d) = event.amount_v120(Axis::Vertical) {
+                frame = frame.v120(Axis::Vertical, d as i32);
+            }
+        }
+        if source == AxisSource::Finger {
+            if event.amount(Axis::Horizontal) == Some(0.0) {
+                frame = frame.stop(Axis::Horizontal);
+            }
+            if event.amount(Axis::Vertical) == Some(0.0) {
+                frame = frame.stop(Axis::Vertical);
+            }
+        }
+        let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+}
+
+/// Holds the pointer while the compositor drags something.
+pub struct DragGrab {
+    start: GrabStartData<Aleph>,
+}
+
+impl PointerGrab<Aleph> for DragGrab {
+    fn motion(
+        &mut self,
+        data: &mut Aleph,
+        handle: &mut PointerInnerHandle<'_, Aleph>,
+        _focus: Option<(WlSurface, smithay::utils::Point<f64, Logical>)>,
+        event: &MotionEvent,
+    ) {
+        handle.motion(data, None, event);
+        data.drag_motion(event.location);
+    }
+
+    fn relative_motion(
+        &mut self,
+        data: &mut Aleph,
+        handle: &mut PointerInnerHandle<'_, Aleph>,
+        _focus: Option<(WlSurface, smithay::utils::Point<f64, Logical>)>,
+        event: &RelativeMotionEvent,
+    ) {
+        handle.relative_motion(data, None, event);
+    }
+
+    fn button(&mut self, data: &mut Aleph, handle: &mut PointerInnerHandle<'_, Aleph>, event: &ButtonEvent) {
+        handle.button(data, event);
+        if handle.current_pressed().is_empty() || event.state == ButtonState::Released {
+            data.input.suppressed_buttons.remove(&event.button);
+            handle.unset_grab(self, data, event.serial, event.time, true);
+        }
+    }
+
+    fn axis(&mut self, data: &mut Aleph, handle: &mut PointerInnerHandle<'_, Aleph>, details: AxisFrame) {
+        handle.axis(data, details);
+    }
+
+    fn frame(&mut self, data: &mut Aleph, handle: &mut PointerInnerHandle<'_, Aleph>) {
+        handle.frame(data);
+    }
+
+    fn gesture_swipe_begin(
+        &mut self,
+        d: &mut Aleph,
+        h: &mut PointerInnerHandle<'_, Aleph>,
+        e: &GestureSwipeBeginEvent,
+    ) {
+        h.gesture_swipe_begin(d, e);
+    }
+    fn gesture_swipe_update(
+        &mut self,
+        d: &mut Aleph,
+        h: &mut PointerInnerHandle<'_, Aleph>,
+        e: &GestureSwipeUpdateEvent,
+    ) {
+        h.gesture_swipe_update(d, e);
+    }
+    fn gesture_swipe_end(&mut self, d: &mut Aleph, h: &mut PointerInnerHandle<'_, Aleph>, e: &GestureSwipeEndEvent) {
+        h.gesture_swipe_end(d, e);
+    }
+    fn gesture_pinch_begin(
+        &mut self,
+        d: &mut Aleph,
+        h: &mut PointerInnerHandle<'_, Aleph>,
+        e: &GesturePinchBeginEvent,
+    ) {
+        h.gesture_pinch_begin(d, e);
+    }
+    fn gesture_pinch_update(
+        &mut self,
+        d: &mut Aleph,
+        h: &mut PointerInnerHandle<'_, Aleph>,
+        e: &GesturePinchUpdateEvent,
+    ) {
+        h.gesture_pinch_update(d, e);
+    }
+    fn gesture_pinch_end(&mut self, d: &mut Aleph, h: &mut PointerInnerHandle<'_, Aleph>, e: &GesturePinchEndEvent) {
+        h.gesture_pinch_end(d, e);
+    }
+    fn gesture_hold_begin(&mut self, d: &mut Aleph, h: &mut PointerInnerHandle<'_, Aleph>, e: &GestureHoldBeginEvent) {
+        h.gesture_hold_begin(d, e);
+    }
+    fn gesture_hold_end(&mut self, d: &mut Aleph, h: &mut PointerInnerHandle<'_, Aleph>, e: &GestureHoldEndEvent) {
+        h.gesture_hold_end(d, e);
+    }
+
+    fn start_data(&self) -> &GrabStartData<Aleph> {
+        &self.start
+    }
+
+    fn unset(&mut self, data: &mut Aleph) {
+        data.drag_end();
+    }
+}

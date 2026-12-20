@@ -1,0 +1,58 @@
+//! Starting and stopping the session, and the work done between events.
+
+use crate::ipc::IpcServer;
+use crate::state::Aleph;
+
+impl Aleph {
+    /// IPC, X11 apps and autostart programs, once the screens exist.
+    pub fn start_session(&mut self) {
+        if let Err(e) = IpcServer::start(self) {
+            tracing::warn!("no IPC: {e}");
+        }
+        let env = self.child_env();
+        self.spawner.start_xwayland(&env);
+        let env = self.child_env();
+        for command in self.config().autostart.clone() {
+            self.spawner.spawn(&command, None, &env, &mut self.xdg_activation_state);
+        }
+    }
+
+    pub fn stop_session(&mut self) {
+        self.ipc = None;
+        self.spawner.stop();
+    }
+
+    /// After each batch of events: time moves on, effects and events go out, and a frame
+    /// is asked for if anything changed.
+    pub fn idle(&mut self) {
+        self.world.advance(self.start.elapsed());
+        self.apply_effects();
+        self.spawner.reap();
+        let events = self.world.take_events();
+        if !events.is_empty() {
+            self.redraw = true;
+            let hooks = self.config().hooks.clone();
+            let env = self.child_env();
+            for event in &events {
+                if let Some(ipc) = &mut self.ipc {
+                    ipc.broadcast(event);
+                }
+                let Some(kind) = event.kind() else { continue };
+                for hook in hooks.iter().filter(|h| h.on == kind) {
+                    let mut env = env.clone();
+                    if let Ok(json) = serde_json::to_string(event) {
+                        env.push(("ALEPHWM_EVENT".into(), json));
+                    }
+                    self.spawner.spawn(&hook.run, None, &env, &mut self.xdg_activation_state);
+                }
+            }
+        }
+        self.ipc_flush();
+        self.refresh_outputs();
+        self.popups.cleanup();
+        if self.redraw || self.world.is_animating() {
+            self.backend.request_redraw();
+        }
+        let _ = self.dh.flush_clients();
+    }
+}

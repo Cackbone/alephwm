@@ -1,0 +1,166 @@
+# A three-screen desk on an AZERTY keyboard, with i3-style keys.
+
+mod_key = "super"
+autostart = [
+    "waybar",
+    "mako",
+    "swaybg -m fill -i ~/.local/share/wallpapers/city.png",
+    "swayidle -w timeout 600 'swaylock -f' before-sleep 'swaylock -f'",
+    "wl-paste --watch cliphist store",
+]
+
+[input.keyboard]
+layout = "fr"
+num_lock = true
+
+[input.trackpad]
+tap_to_click = true
+natural_scroll = true
+
+[input.mouse]
+accel_profile = "flat"
+
+[focus]
+view = "center"
+on_close = "nearest"
+
+[snap]
+gap = 14
+
+[hotplug]
+grace_seconds = 3
+when_output_gone = "adopt"
+
+[decorations]
+border_width = 3
+border_color = "#3b2a78"
+border_color_focused = "#e040fb"
+border_color_urgent = "#ff4f79"
+
+[[output]]
+name = "DP-1"
+mode = "2560x1440"
+position = [0, 0]
+
+[[output]]
+name = "HDMI-A-2"
+position = [2560, 180]
+
+[[output]]
+name = "eDP-1"
+scale = 1.25
+position = [4480, 180]
+
+[nested]
+mod_key = "alt"
+
+[[nested.output]]
+name = "DP-1"
+size = [1280, 720]
+
+[[nested.output]]
+name = "HDMI-A-2"
+size = [960, 540]
+
+[[nested.output]]
+name = "eDP-1"
+size = [960, 540]
+scale = 1.25
+
+[bindings]
+"mod+Return" = "spawn kitty"
+"mod+d" = "spawn rofi -show drun"
+"mod+v" = "spawn cliphist list | rofi -dmenu | cliphist decode | wl-copy"
+"mod+e" = "spawn kitty --class yazi yazi"
+"mod+shift+a" = "close"
+"mod+alt+l" = "spawn swaylock"
+
+# focus and nudge: arrows and jklm
+"mod+j" = "focus left"
+"mod+k" = "focus down"
+"mod+l" = "focus up"
+"mod+m" = "focus right"
+"mod+shift+j" = "move left"
+"mod+shift+k" = "move down"
+"mod+shift+l" = "move up"
+"mod+shift+m" = "move right"
+
+"mod+o" = "overview"
+"mod+agrave" = "zoom reset"
+"mod+shift+f" = "fit"
+
+# desktops on the number row, by the keys' first level
+"mod+ampersand" = "desktop 1"
+"mod+eacute" = "desktop 2"
+"mod+quotedbl" = "desktop 3"
+"mod+apostrophe" = "desktop 4"
+"mod+parenleft" = "desktop 5"
+"mod+shift+ampersand" = "send-to-desktop 1"
+"mod+shift+eacute" = "send-to-desktop 2"
+"mod+shift+quotedbl" = "send-to-desktop 3"
+"mod+shift+apostrophe" = "send-to-desktop 4"
+"mod+shift+parenleft" = "send-to-desktop 5"
+"mod+twosuperior" = "desktop back"
+
+"XF86AudioRaiseVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ +5%", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn pactl set-sink-volume @DEFAULT_SINK@ -5%", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn pactl set-sink-mute @DEFAULT_SINK@ toggle", allow_when_locked = true }
+"XF86AudioPlay" = { action = "spawn playerctl play-pause", allow_when_locked = true, repeat = false }
+"Print" = "spawn grim -g \"$(slurp -d)\" - | wl-copy"
+
+[mode.resize]
+"j" = "resize -40 0"
+"m" = "resize 40 0"
+"l" = "resize 0 -40"
+"k" = "resize 0 40"
+"shift+j" = "resize -10 0"
+"shift+m" = "resize 10 0"
+"shift+l" = "resize 0 -10"
+"shift+k" = "resize 0 10"
+"q" = "mode default"
+
+[[window_rule]]
+app_id = "/^(pavucontrol|org.pulseaudio.pavucontrol|nm-connection-editor)$/"
+size = [900, 600]
+
+[[window_rule]]
+title = "Picture-in-Picture"
+pinned = true
+
+[[window_rule]]
+app_id = "/^(org.keepassxc.KeePassXC|Bitwarden)$/"
+hide_from_capture = true
+
+[[layer_rule]]
+namespace = "waybar"
+blur = true
+corner_radius = 18
+
+[[layer_rule]]
+namespace = "notifications"
+hide_from_capture = true
+
+[[hook]]
+on = "output-added"
+run = "notify-send 'screen plugged in'"
+
+[scene.showcase]
+output = "DP-1"
+autoload = true
+when_output_gone = "close"
+view = { center = [1280, 720], zoom = 0.83 }
+
+[[scene.showcase.window]]
+app_id = "showcase-clock"
+command = "kitty --class showcase-clock clock"
+rect = [995, 224, 600, 180]
+
+[[scene.showcase.window]]
+app_id = "showcase-btop"
+command = "kitty --class showcase-btop btop"
+rect = [1700, 0, 840, 900]
+
+[[scene.showcase.window]]
+app_id = "showcase-yazi"
+command = "kitty --class showcase-yazi yazi"
+rect = [0, 940, 1000, 420]

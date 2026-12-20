@@ -362,3 +362,19 @@ fn views_animate_and_report_when_they_land() {
     let events = w.take_events();
     assert!(events.iter().any(|e| matches!(e, aleph_ipc::Event::ViewSettled { .. })));
 }
+
+#[test]
+fn a_window_bigger_than_the_screen_is_brought_down_to_fit() {
+    let mut d = Desk::new("");
+    d.w.pointer_motion(d.hdmi, Point::new(10.0, 10.0));
+    let id = d.w.window_created(NewWindow::default());
+    d.w.take_effects();
+    d.w.window_mapped(id, Size::new(3000.0, 2000.0));
+    let asked = d.w.take_effects().into_iter().find_map(|e| match e {
+        Effect::Configure { window, size, .. } if window == id => size,
+        _ => None,
+    });
+    assert_eq!(asked, Some(Size::new(1920.0 - 48.0, 1080.0 - 48.0)));
+    let vp = d.w.target_viewport(d.hdmi).unwrap();
+    assert!(vp.usable_canvas().contains_rect(&d.w.window(id).unwrap().rect));
+}

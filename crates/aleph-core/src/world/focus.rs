@@ -235,6 +235,13 @@ impl World {
     /// The pointer really moved, to a point of `output` (screen coordinates). Windows
     /// that slide under a still pointer never take the focus: only this does.
     pub fn pointer_motion(&mut self, output: OutputId, at: Point) {
+        let over = self.window_at(output, at);
+        self.pointer_motion_over(output, at, over);
+    }
+
+    /// Like [`World::pointer_motion`], when the compositor knows better what is under the
+    /// pointer (a popup sticking out of its window, a panel above the windows).
+    pub fn pointer_motion_over(&mut self, output: OutputId, at: Point, over: Option<WindowId>) {
         if self.pointer.is_none_or(|(o, _)| o != output) {
             self.active = Some(output);
         }
@@ -242,7 +249,7 @@ impl World {
         if !self.config.focus.follows_mouse {
             return;
         }
-        if let Some(w) = self.window_at(output, at)
+        if let Some(w) = over
             && self.focus != Some(w)
         {
             self.set_focus(Some(w), Cause::Hover);
@@ -251,9 +258,14 @@ impl World {
 
     /// A button was pressed over a point of `output` and no binding took it.
     pub fn pointer_click(&mut self, output: OutputId, at: Point) {
+        let over = self.window_at(output, at);
+        self.pointer_click_over(output, at, over);
+    }
+
+    pub fn pointer_click_over(&mut self, output: OutputId, at: Point, over: Option<WindowId>) {
         self.pointer = Some((output, at));
         self.active = Some(output);
-        if let Some(w) = self.window_at(output, at) {
+        if let Some(w) = over {
             self.set_focus(Some(w), Cause::Click);
         }
     }

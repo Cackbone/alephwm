@@ -98,6 +98,21 @@ impl World {
                 None => return, // still no screen; it maps once one appears
             }
         }
+        // a window opening bigger than the screen is brought down to fit
+        let mut size = size;
+        if let Home::Desktop(d) = home
+            && let Some(vp) = self.desktop_viewport(d)
+            && !self.windows[&id].props.fullscreen
+        {
+            let usable = vp.usable_canvas();
+            let margin = self.config.view.margin / vp.view.zoom;
+            let fit = Size::new(size.w.min(usable.w - 2.0 * margin), size.h.min(usable.h - 2.0 * margin));
+            let fit = self.clamp_size(&self.windows[&id], fit);
+            if (fit.w - size.w).abs() > 0.5 || (fit.h - size.h).abs() > 0.5 {
+                size = fit;
+                self.effects.push(Effect::Configure { window: id, size: Some(fit), fullscreen: false });
+            }
+        }
         let origin = self.initial_position(id, home, size);
         let w = self.windows.get_mut(&id).expect("checked above");
         w.home = home;

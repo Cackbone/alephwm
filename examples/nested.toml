@@ -3,7 +3,8 @@
 # Inside the window the main modifier is Alt (the host session keeps Super), and
 # bindings written with Alt itself move to Ctrl+Alt. With the built-in mouse bindings:
 # Alt+drag pans the canvas, Alt+scroll zooms, Ctrl+Alt+drag moves a window and
-# Ctrl+Alt+right-drag resizes it. `alephwm msg binds` lists everything.
+# Ctrl+Alt+right-drag resizes it. If the host keeps Alt+drag for itself, pan with
+# Ctrl+Alt+arrows instead. `alephwm msg binds` lists everything.
 
 [input.keyboard]
 layout = "fr"

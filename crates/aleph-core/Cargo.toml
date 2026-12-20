@@ -1,0 +1,11 @@
+[package]
+name = "aleph-core"
+description = "The AlephWM model and its behaviour rules, without any display code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aleph-config.workspace = true
+aleph-ipc.workspace = true

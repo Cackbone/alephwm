@@ -181,3 +181,59 @@ impl Aleph {
         .map_err(|e| e.to_string())?
     }
 }
+
+impl Aleph {
+    /// A window is closing: its last picture fades out where it was (for
+    /// `[view] animation_ms`).
+    pub fn keep_closing_picture(&mut self, id: aleph_core::WindowId) {
+        use smithay::backend::renderer::element::AsRenderElements;
+        use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
+        use smithay::backend::renderer::element::texture::TextureBuffer;
+        use smithay::backend::renderer::gles::GlesRenderer;
+        use smithay::utils::{Point, Scale, Size};
+
+        let duration = Duration::from_millis(self.world.config().view.animation_ms as u64);
+        if duration.is_zero() {
+            return;
+        }
+        let Some((index, v)) =
+            self.screens.iter().enumerate().find_map(|(i, s)| {
+                self.world.visible_windows(s.id).into_iter().find(|v| v.window == id).map(|v| (i, v))
+            })
+        else {
+            return;
+        };
+        let Some(win) = self.windows.iter().find(|w| w.id == id) else { return };
+        let s = self.screens[index].draw;
+        let size: Size<i32, Physical> = Size::from(((v.rect.w * s).round() as i32, (v.rect.h * s).round() as i32));
+        if size.w <= 0 || size.h <= 0 {
+            return;
+        }
+        let scale = s * v.zoom;
+        let geo = win.window.geometry();
+        let renderer = self.backend.renderer();
+        let buffer_size = size.to_logical(1).to_buffer(1, Transform::Normal);
+        let Ok(mut texture) = renderer.create_buffer(Fourcc::Abgr8888, buffer_size) else { return };
+        {
+            let Ok(mut fb) = renderer.bind(&mut texture) else { return };
+            let origin = Point::<i32, Physical>::from((
+                (-geo.loc.x as f64 * scale).round() as i32,
+                (-geo.loc.y as f64 * scale).round() as i32,
+            ));
+            let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
+                win.window.render_elements(renderer, origin, Scale::from(scale), 1.0);
+            let mut damage = OutputDamageTracker::new(size, 1.0, Transform::Normal);
+            if damage.render_output(renderer, &mut fb, 0, &elements, [0.0; 4]).is_err() {
+                return;
+            }
+        }
+        let texture = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
+        let start = self.world.now();
+        self.screens[index].closing.push(crate::state::Closing { texture, rect: v.rect, start, duration });
+    }
+
+    /// Whether frames must keep coming: the view or windows moving, windows fading out.
+    pub fn animating(&self) -> bool {
+        self.world.is_animating() || self.screens.iter().any(|s| !s.closing.is_empty())
+    }
+}

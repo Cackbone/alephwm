@@ -23,6 +23,7 @@ render_elements! {
     Solid = CropRenderElement<SolidColorRenderElement>,
     Grid = PixelShaderElement,
     Cursor = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement<GlesRenderer>,
+    Closing = CropRenderElement<smithay::backend::renderer::element::texture::TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>>,
 }
 
 /// The empty canvas.
@@ -86,6 +87,10 @@ impl Aleph {
     /// Updates border and background buffers before drawing (they need `&mut`).
     pub fn prepare_frame(&mut self) {
         self.frame_prepared = true;
+        let now = self.world.now();
+        for s in &mut self.screens {
+            s.closing.retain(|c| c.progress(now) < 1.0);
+        }
         let locked = self.world.is_locked();
         if locked {
             self.lock.drawn = true;
@@ -312,12 +317,36 @@ impl SceneRef<'_> {
             }
         };
 
+        // windows that just closed, fading out above the others
+        let closing = |out: &mut Vec<ScreenElement>| {
+            let now = self.world.now();
+            for c in screen.closing.iter().rev() {
+                let e = 1.0 - (1.0 - c.progress(now)).powi(3);
+                let k = 1.0 - 0.1 * e;
+                let r = aleph_core::Rect::centered(c.rect.center(), aleph_core::Size::new(c.rect.w * k, c.rect.h * k));
+                let loc = at(r.x, r.y).to_f64();
+                let size = Size::from(((r.w * s).round() as i32, (r.h * s).round() as i32));
+                let t = smithay::backend::renderer::element::texture::TextureRenderElement::from_texture_buffer(
+                    loc,
+                    &c.texture,
+                    Some((1.0 - e) as f32),
+                    None,
+                    Some(size),
+                    Kind::Unspecified,
+                );
+                if let Some(t) = CropRenderElement::from_element(t, Scale::from(1.0), region) {
+                    out.push(ScreenElement::Closing(t));
+                }
+            }
+        };
         layers(Layer::Overlay, renderer, &mut out);
         if fullscreen {
+            closing(&mut out);
             windows(renderer, &mut out);
             layers(Layer::Top, renderer, &mut out);
         } else {
             layers(Layer::Top, renderer, &mut out);
+            closing(&mut out);
             windows(renderer, &mut out);
         }
         layers(Layer::Bottom, renderer, &mut out);

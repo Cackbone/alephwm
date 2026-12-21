@@ -196,6 +196,7 @@ impl Aleph {
                 layout: p.layout,
                 background: SolidColorBuffer::default(),
                 grid: None,
+                closing: Vec::new(),
             });
         }
         self.apply_effects();

@@ -85,6 +85,24 @@ pub struct Screen {
     pub background: SolidColorBuffer,
     /// The canvas's dot grid, and what it was drawn for.
     pub grid: Option<(PixelShaderElement, [f32; 4])>,
+    /// Windows that closed, fading out: their last picture.
+    pub closing: Vec<Closing>,
+}
+
+/// A closed window's last picture, drawn for a moment as it fades out.
+pub struct Closing {
+    pub texture:
+        smithay::backend::renderer::element::texture::TextureBuffer<smithay::backend::renderer::gles::GlesTexture>,
+    /// Where it was, in screen coordinates.
+    pub rect: aleph_core::Rect,
+    pub start: std::time::Duration,
+    pub duration: std::time::Duration,
+}
+
+impl Closing {
+    pub fn progress(&self, now: std::time::Duration) -> f64 {
+        (now.saturating_sub(self.start).as_secs_f64() / self.duration.as_secs_f64().max(1e-3)).clamp(0.0, 1.0)
+    }
 }
 
 impl Screen {

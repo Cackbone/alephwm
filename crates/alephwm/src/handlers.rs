@@ -191,6 +191,7 @@ impl XdgShellHandler for Aleph {
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.pending.retain(|w| w.toplevel() != Some(&surface));
         if let Some(id) = self.win_by_surface(surface.wl_surface()).map(|w| w.id) {
+            self.keep_closing_picture(id);
             self.forget_window(id);
         }
     }

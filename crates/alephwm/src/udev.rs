@@ -317,6 +317,7 @@ impl Aleph {
             layout,
             background: SolidColorBuffer::default(),
             grid: None,
+            closing: Vec::new(),
         };
         match existing {
             Some(i) => {
@@ -353,14 +354,14 @@ impl Aleph {
         head.queued = false;
         let (name, dirty) = (head.name.clone(), head.dirty);
         self.send_frames_to(&name);
-        if dirty || self.world.is_animating() {
+        if dirty || self.animating() {
             self.draw_screen(crtc);
         }
     }
 
     /// Draws the screens that need it and aren't waiting for a frame to show.
     fn draw_screens(&mut self) {
-        let animating = self.world.is_animating();
+        let animating = self.animating();
         let Backend::Udev(u) = &mut self.backend else { return };
         if u.monitors_off || !u.session.is_active() {
             return;

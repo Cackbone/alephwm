@@ -54,7 +54,7 @@ pub fn run(config: Arc<Config>, config_path: PathBuf) -> anyhow::Result<()> {
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), |_, _, state| {
-            if state.redraw || state.world.is_animating() {
+            if state.redraw || state.animating() {
                 state.headless_render();
             }
             TimeoutAction::ToDuration(FRAME)

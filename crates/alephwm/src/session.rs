@@ -73,7 +73,7 @@ impl Aleph {
         self.ipc_flush();
         self.refresh_outputs();
         self.popups.cleanup();
-        if self.redraw || self.world.is_animating() {
+        if self.redraw || self.animating() {
             self.backend.request_redraw();
         }
         let _ = self.dh.flush_clients();

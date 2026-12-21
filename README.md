@@ -11,8 +11,8 @@ at the edge.
 text console or as a login session), runs in a window inside another Wayland session for
 trying it out, and headless for tests. Lock screens, idle daemons, screenshots, screen
 recording, bar modules for desktops and windows, and scenes (groups of windows opened
-together, each in its place) work. The view and windows animate (opening, moving);
-closing windows don't yet.
+together, each in its place) work. The view and windows animate: opening, moving and
+closing.
 
 ## Layout
 

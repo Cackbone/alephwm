@@ -70,7 +70,79 @@ The pointer comes from the cursor theme in `XCURSOR_THEME` and `XCURSOR_SIZE`.
 `power-off-monitors` turns the screens off until the next input (for an idle daemon:
 `swayidle timeout 600 'alephwm msg action power-off-monitors'`).
 
-### Talking to it
+## Configuration
+
+`~/.config/alephwm/config.toml` (or `-c FILE`). `alephwm --check-config` checks it and
+reports errors with their line; `reload-config` (Mod+Shift+C) applies it without
+restarting. Everything has a default, so an empty file works.
+
+```toml
+mod_key = "super"                 # what `mod` means in bindings
+autostart = ["waybar", "mako"]    # run once the screens exist
+
+[input.keyboard]
+layout = "fr"
+
+[windows]
+placement = "spiral"              # or "near-focus", "center", "cursor"
+
+[focus]
+on_close = "previous"             # or "nearest", "none"
+
+[bindings]
+"mod+Return" = "spawn kitty"
+"mod+ampersand" = "desktop 1"     # keys by their name in the layout (AZERTY &)
+"mod+q" = "none"                  # remove a built-in binding
+
+[mode.resize]                     # a binding mode, entered with `mode resize`
+"j" = "resize -40 0"
+"Escape" = "mode default"
+
+[buttons]                         # mouse: `canvas:` on empty canvas, `window:` on windows
+"canvas:left" = "pan"
+"mod+wheel" = "zoom"
+"alt+left" = "move"
+
+[[window_rule]]
+app_id = "/^(pavucontrol|nm-connection-editor)$/"   # exact text, or /regex/
+size = [900, 600]
+
+[[output]]
+name = "eDP-1"
+scale = 1.25
+```
+
+Other sections: `[view]` (zoom limits, pan step), `[snap]` (gap between windows),
+`[hotplug]` (what an unplugged screen's desktops do), `[decorations]` (borders),
+`[[layer_rule]]`, `[nested]` (running in a window) and `include = [...]` for other files.
+`alephwm msg binds` lists the bindings in effect.
+
+### Actions
+
+Bound to keys, mouse buttons, or run with `alephwm msg action …`:
+
+| Action | Does |
+|---|---|
+| `spawn CMD` | run a shell command |
+| `close`, `quit`, `reload-config` | close the focused window; leave AlephWM; reload the configuration |
+| `focus left\|right\|up\|down` | the nearest window that way; at the screen's edge, on to the next screen |
+| `focus-last` | the previously focused window |
+| `focus-output left\|…\|NAME` | another screen |
+| `move DIR [PX]` | nudge the focused window |
+| `resize DW DH [ANCHOR]`, `set-size W H [ANCHOR]` | change its size, keeping `top-left` (default), `center`, `bottom-right`… in place |
+| `fit`, `fill`, `fullscreen` | toggles: fill the usable area; grow into the free space; fullscreen |
+| `pin` | toggle: stay on the screen, on every desktop |
+| `center` | centre the view on the focused window |
+| `desktop N`, `desktop back\|next\|prev` | the screen's desktop N (its current one again: back to the previous) |
+| `send-to-desktop N`, `send-to-output DIR\|NAME` | move the focused window there |
+| `overview` | toggle: frame every window of the desktop |
+| `home` | the canvas origin; again, back to where the view was |
+| `zoom in\|out\|reset\|LEVEL`, `pan DIR [PX]` | move the view |
+| `mode NAME` | enter a binding mode (`mode default` leaves) |
+| `power-off-monitors`, `power-on-monitors` | screens off until the next input, or back on |
+| `none` | nothing (removes a built-in binding) |
+
+## Talking to it
 
 ```sh
 alephwm msg state                         # everything, as JSON

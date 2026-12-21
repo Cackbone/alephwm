@@ -410,6 +410,7 @@ impl World {
                 view,
                 anim: None,
                 overview_return: None,
+                home_return: None,
                 fullscreen: None,
                 stack: Vec::new(),
                 spiral: Vec::new(),

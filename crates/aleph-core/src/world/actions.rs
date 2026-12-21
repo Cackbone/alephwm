@@ -184,6 +184,7 @@ impl World {
                 }
             }
             Action::Overview => self.toggle_overview(need_output()?),
+            Action::Home => self.toggle_home(need_output()?),
             Action::Zoom(z) => self.zoom(need_output()?, *z, pointer),
             Action::Pan(dir, step) => {
                 let o = need_output()?;
@@ -294,6 +295,27 @@ impl World {
         self.end_fullscreen_on(d);
         self.set_view(d, view, true);
         self.desktops.get_mut(&d).expect("checked").overview_return = Some(current);
+    }
+
+    /// Shows the canvas origin at the current zoom; again while it's still shown, back to
+    /// the view from before.
+    fn toggle_home(&mut self, output: OutputId) {
+        let Some(d) = self.output(output).map(|o| o.current) else { return };
+        let Some(vp) = self.desktop_viewport(d) else { return };
+        let current = self.desktops[&d].view;
+        if let Some((home, back)) = self.desktops[&d].home_return
+            && home == current
+        {
+            self.desktops.get_mut(&d).expect("checked").home_return = None;
+            self.set_view(d, back, true);
+            return;
+        }
+        let home = vp.centered_on(Point::new(0.0, 0.0));
+        self.end_fullscreen_on(d);
+        let desk = self.desktops.get_mut(&d).expect("checked");
+        desk.overview_return = None;
+        desk.home_return = Some((home, current));
+        self.set_view(d, home, true);
     }
 
     /// How far out zooming goes on a desktop: down to where all its windows fit on the

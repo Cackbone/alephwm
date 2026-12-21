@@ -136,6 +136,8 @@ pub enum Action {
     SendToOutput(OutputRef),
     /// Toggle: frame every window of the desktop.
     Overview,
+    /// Show the canvas origin; again, back to where the view was.
+    Home,
     Zoom(Zoom),
     /// Pan the view by some logical pixels on screen (default: the pan step).
     Pan(Direction, Option<f64>),
@@ -225,6 +227,7 @@ impl FromStr for Action {
             "pin" => no_args(Action::Pin),
             "center" => no_args(Action::Center),
             "overview" => no_args(Action::Overview),
+            "home" => no_args(Action::Home),
             "focus" if words.len() == 1 => Ok(Action::Focus(direction(words.first().copied(), verb)?)),
             "focus" => err("focus needs one direction: left, right, up or down"),
             "focus-output" | "send-to-output" => {
@@ -336,6 +339,7 @@ impl fmt::Display for Action {
             Action::SendToDesktop(n) => write!(f, "send-to-desktop {n}"),
             Action::SendToOutput(o) => write!(f, "send-to-output {o}"),
             Action::Overview => f.write_str("overview"),
+            Action::Home => f.write_str("home"),
             Action::Zoom(Zoom::In) => f.write_str("zoom in"),
             Action::Zoom(Zoom::Out) => f.write_str("zoom out"),
             Action::Zoom(Zoom::Reset) => f.write_str("zoom reset"),

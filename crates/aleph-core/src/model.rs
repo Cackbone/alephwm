@@ -117,6 +117,8 @@ pub struct Desktop {
     pub anim: Option<ViewAnim>,
     /// The view to return to when leaving the overview.
     pub overview_return: Option<View>,
+    /// After `home`: the home view shown, and the view to go back to while it's still shown.
+    pub home_return: Option<(View, View)>,
     pub fullscreen: Option<WindowId>,
     /// Mapped windows, bottom to top.
     pub stack: Vec<WindowId>,

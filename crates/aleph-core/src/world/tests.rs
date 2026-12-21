@@ -449,3 +449,23 @@ fn spiral_windows_of_any_size_never_cover_each_other() {
         }
     }
 }
+
+#[test]
+fn home_shows_the_origin_and_comes_back() {
+    let mut d = Desk::new("");
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    d.run("pan right 3000");
+    let away = d.view(d.dp);
+    d.run("home");
+    let home = d.view(d.dp);
+    assert!(home.center.distance2(Point::new(0.0, 0.0)) < 1e4, "near the origin: {home:?}");
+    assert_eq!(home.zoom, away.zoom);
+    d.run("home");
+    assert_eq!(d.view(d.dp), away, "back where it was");
+    // moved after going home: the next press goes home again
+    d.run("home");
+    d.run("pan down 500");
+    d.run("home");
+    assert!(d.view(d.dp).center.distance2(Point::new(0.0, 0.0)) < 1e4);
+    d.check();
+}

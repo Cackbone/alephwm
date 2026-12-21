@@ -1,16 +1,17 @@
 # Trying AlephWM in a window: alephwm -c examples/nested.toml
 #
-# Inside the window the main modifier is Alt (the host session keeps Super), and
-# bindings written with Alt itself move to Ctrl+Alt. With the built-in mouse bindings:
-# Alt+drag pans the canvas, Alt+scroll zooms, Ctrl+Alt+drag moves a window and
-# Ctrl+Alt+right-drag resizes it. If the host keeps Alt+drag for itself, pan with
-# Ctrl+Alt+arrows instead. `alephwm msg binds` lists everything.
+# The keys are the real ones (Super as the main modifier). This needs the host session to
+# pass every key and mouse binding to the window while it has focus, usually with a window
+# rule for the app id `alephwm`.
+#
+# Without one, set `mod_key = "alt"` below: bindings written with Alt itself then move to
+# Ctrl+Alt. `alephwm msg binds` lists everything.
 
 [input.keyboard]
 layout = "fr"
 
 [nested]
-mod_key = "alt"
+mod_key = "super"
 # fullscreen on the HDMI screen, out of the way of the laptop's
 host_output = "HDMI-A-2"
 

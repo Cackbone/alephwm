@@ -38,6 +38,12 @@ impl IpcServer {
     pub fn start(state: &mut Aleph) -> anyhow::Result<()> {
         let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let path = dir.join(aleph_ipc::socket_name(&state.socket_name.to_string_lossy()));
+        // sockets left by sessions that ended without cleaning up (killed) answer no one
+        for stale in
+            crate::msg::sockets_in(&dir).into_iter().filter(|p| std::os::unix::net::UnixStream::connect(p).is_err())
+        {
+            let _ = std::fs::remove_file(stale);
+        }
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
         listener.set_nonblocking(true)?;

@@ -164,6 +164,18 @@ pub fn run(msg: Msg) -> anyhow::Result<()> {
 }
 
 /// `$ALEPHWM_SOCKET`, the socket of this Wayland display, or the only one running.
+/// The AlephWM IPC sockets in a directory, live or not.
+pub fn sockets_in(dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("alephwm.") && n.ends_with(".sock"))
+        })
+        .collect()
+}
+
 fn find_socket() -> anyhow::Result<PathBuf> {
     if let Ok(path) = aleph_ipc::socket_path()
         && path.exists()
@@ -171,13 +183,9 @@ fn find_socket() -> anyhow::Result<PathBuf> {
         return Ok(path);
     }
     let dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    let found: Vec<PathBuf> = std::fs::read_dir(&dir)?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("alephwm.") && n.ends_with(".sock"))
-        })
-        .collect();
+    // a socket nobody answers on was left by a session that was killed
+    let found: Vec<PathBuf> =
+        sockets_in(&dir).into_iter().filter(|p| std::os::unix::net::UnixStream::connect(p).is_ok()).collect();
     match found.as_slice() {
         [one] => Ok(one.clone()),
         [] => anyhow::bail!("AlephWM doesn't seem to be running (no socket in {})", dir.display()),

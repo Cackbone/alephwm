@@ -143,6 +143,15 @@ pub enum Action {
     Pan(Direction, Option<f64>),
     /// Enter a binding mode (`default` leaves).
     Mode(String),
+    /// Open or close a scene.
+    Scene(SceneCommand),
+}
+
+/// `scene load NAME [variable=value …]` and `scene close NAME`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SceneCommand {
+    Load { name: String, vars: Vec<(String, String)> },
+    Close { name: String },
 }
 
 /// An action that could not be read.
@@ -288,6 +297,20 @@ impl FromStr for Action {
                 [name] => Ok(Action::Mode(name.to_string())),
                 _ => err("mode takes a mode name"),
             },
+            "scene" => match words.as_slice() {
+                ["load", name, vars @ ..] => {
+                    let vars = vars
+                        .iter()
+                        .map(|v| match v.split_once('=') {
+                            Some((k, v)) if !k.is_empty() => Ok((k.to_string(), v.to_string())),
+                            _ => err(format!("scene load: `{v}` isn't variable=value")),
+                        })
+                        .collect::<Result<_, _>>()?;
+                    Ok(Action::Scene(SceneCommand::Load { name: name.to_string(), vars }))
+                }
+                ["close", name] => Ok(Action::Scene(SceneCommand::Close { name: name.to_string() })),
+                _ => err("scene takes `load NAME [variable=value …]` or `close NAME`"),
+            },
             "" => err("empty action"),
             other => err(format!("unknown action `{other}`")),
         }
@@ -347,6 +370,14 @@ impl fmt::Display for Action {
             Action::Pan(d, None) => write!(f, "pan {}", d.name()),
             Action::Pan(d, Some(s)) => write!(f, "pan {} {}", d.name(), fmt_num(*s)),
             Action::Mode(m) => write!(f, "mode {m}"),
+            Action::Scene(SceneCommand::Load { name, vars }) => {
+                write!(f, "scene load {name}")?;
+                for (k, v) in vars {
+                    write!(f, " {k}={v}")?;
+                }
+                Ok(())
+            }
+            Action::Scene(SceneCommand::Close { name }) => write!(f, "scene close {name}"),
         }
     }
 }

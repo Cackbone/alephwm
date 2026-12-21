@@ -7,6 +7,7 @@
 mod actions;
 mod focus;
 mod outputs;
+mod scenes;
 mod snapshot;
 mod windows;
 
@@ -102,6 +103,9 @@ pub struct World {
     mru: Vec<WindowId>,
     mode: String,
     launches: Vec<PendingLaunch>,
+    scene_instances: Vec<scenes::SceneInstance>,
+    /// Autoloaded scenes may open (the session can start programs).
+    scenes_started: bool,
     remembered: HashMap<(String, u8), View>,
     subject: Subject,
     grabs: HashMap<WindowId, Grab>,
@@ -138,6 +142,8 @@ impl World {
             mru: Vec::new(),
             mode: DEFAULT_MODE.to_string(),
             launches: Vec::new(),
+            scene_instances: Vec::new(),
+            scenes_started: false,
             remembered: HashMap::new(),
             subject: Subject::default(),
             grabs: HashMap::new(),
@@ -196,7 +202,11 @@ impl World {
         }
         self.expire_grace_periods();
         let now = self.now;
+        let before = self.launches.len();
         self.launches.retain(|l| now.saturating_sub(l.at) < LAUNCH_TIMEOUT);
+        if self.launches.len() != before {
+            self.scene_launches_expired();
+        }
     }
 
     /// Whether a view is moving (the compositor should keep drawing).

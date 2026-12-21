@@ -242,6 +242,15 @@ pub struct Window {
     pub shrinking_on_open: bool,
     /// A resize in progress: this point of the window stays where it is.
     pub(crate) anchor: Option<(Anchor, Point)>,
+    /// Its place in a loaded scene.
+    pub(crate) scene: Option<SlotRef>,
+}
+
+/// A window's place in a loaded scene: the load, and the scene's window it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotRef {
+    pub instance: u64,
+    pub index: usize,
 }
 
 /// What the compositor knows about a new window, before it maps.
@@ -264,4 +273,6 @@ pub(crate) struct PendingLaunch {
     pub id: LaunchId,
     pub desktop: (OutputId, u8),
     pub at: Duration,
+    /// The scene window it opens, if any.
+    pub slot: Option<SlotRef>,
 }

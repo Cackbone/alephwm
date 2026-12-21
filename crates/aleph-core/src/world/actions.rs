@@ -1,7 +1,8 @@
 //! Running actions: from bindings, IPC requests and hooks.
 
 use aleph_config::{
-    Action, DEFAULT_MODE, DesktopRef, Direction, Mods, MouseAction, MouseContext, MouseInput, OutputRef, Zoom,
+    Action, DEFAULT_MODE, DesktopRef, Direction, Mods, MouseAction, MouseContext, MouseInput, OutputRef, SceneCommand,
+    Zoom,
 };
 use aleph_ipc::Target;
 
@@ -102,7 +103,12 @@ impl World {
                 if let Some(o) = output.and_then(|o| self.output(o))
                     && let Some(d) = self.desktops.get(&o.current)
                 {
-                    self.launches.push(PendingLaunch { id: launch, desktop: (d.owner, d.number), at: self.now });
+                    self.launches.push(PendingLaunch {
+                        id: launch,
+                        desktop: (d.owner, d.number),
+                        at: self.now,
+                        slot: None,
+                    });
                 }
                 self.effects.push(Effect::Spawn { command: command.clone(), launch });
             }
@@ -191,6 +197,8 @@ impl World {
                 let step = step.unwrap_or(self.config.view.pan_step);
                 self.pan(o, *dir, step);
             }
+            Action::Scene(SceneCommand::Load { name, vars }) => self.load_scene(name, vars, output)?,
+            Action::Scene(SceneCommand::Close { name }) => self.close_scene(name)?,
             Action::Mode(name) => {
                 if name != DEFAULT_MODE && !self.binds.has_mode(name) {
                     return Err(format!("no mode named {name}"));

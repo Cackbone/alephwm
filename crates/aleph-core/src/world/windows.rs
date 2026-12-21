@@ -15,6 +15,7 @@ impl World {
         let id = WindowId(self.alloc());
         let props = WindowProps::from_rules(&self.config.window_rules, &new.app_id, &new.title);
         let home = self.home_for(&new, &props);
+        let slot = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l)).and_then(|p| p.slot);
         if let Some(l) = new.launch {
             self.launches.retain(|p| p.id != l);
         }
@@ -39,8 +40,13 @@ impl World {
                 pending_position: None,
                 shrinking_on_open: false,
                 anchor: None,
+                scene: None,
             },
         );
+        if let Some(slot) = slot {
+            self.attach_slot(id, slot);
+        }
+        let props = self.windows[&id].props.clone();
         let full = props.fullscreen && matches!(home, Home::Desktop(_));
         let size =
             if full { self.window_output(id).and_then(|o| self.output(o)).map(|o| o.size()) } else { props.size };
@@ -63,9 +69,16 @@ impl World {
         };
         let props = w.props.clone();
         let home = self.home_for(&new, &props);
+        let slot = self.launches.iter().find(|p| p.id == launch).and_then(|p| p.slot);
         self.launches.retain(|p| p.id != launch);
         if let Some(w) = self.windows.get_mut(&id) {
             w.home = home;
+        }
+        if let Some(slot) = slot {
+            self.attach_slot(id, slot);
+            if let Some(size) = self.windows[&id].props.size {
+                self.effects.push(Effect::Configure { window: id, size: Some(size), fullscreen: false });
+            }
         }
     }
 
@@ -136,6 +149,9 @@ impl World {
                 self.effects.push(Effect::Configure { window: id, size: Some(fit), fullscreen: false });
             }
         }
+        if let Some(origin) = self.scene_origin_at_map(id, size) {
+            self.windows.get_mut(&id).expect("checked above").pending_position = Some(origin);
+        }
         let spiral = match home {
             Home::Desktop(d)
                 if self.config.windows.placement == aleph_config::Placement::Spiral
@@ -185,11 +201,12 @@ impl World {
         if focus_on_open && visible {
             self.focus_window_by_action(id);
         }
+        self.scene_window_mapped(id);
     }
 
     /// The next spot of desktop `d`'s spiral for a window of `size`, and its cell. Windows
     /// that left the desktop, closed, or were moved from their spot leave the spiral first.
-    fn spiral_spot(&mut self, d: DesktopId, id: WindowId, size: Size) -> (Point, (i32, i32)) {
+    pub(super) fn spiral_spot(&mut self, d: DesktopId, id: WindowId, size: Size) -> (Point, (i32, i32)) {
         let windows = &self.windows;
         let desk = self.desktops.get_mut(&d).expect("the window's desktop");
         desk.spiral.retain(|(w, _, origin)| {
@@ -286,6 +303,9 @@ impl World {
     /// The window is gone.
     pub fn window_closed(&mut self, id: WindowId) {
         let Some(w) = self.windows.remove(&id) else { return };
+        if w.scene.is_some() {
+            self.scene_window_gone(id);
+        }
         self.grabs.remove(&id);
         self.mru.retain(|m| *m != id);
         let mut desktop = None;

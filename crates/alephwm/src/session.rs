@@ -29,6 +29,8 @@ impl Aleph {
         for command in autostart.clone() {
             self.spawner.spawn(&command, None, &env, &mut self.xdg_activation_state);
         }
+        self.world.autoload_scenes();
+        self.apply_effects();
     }
 
     pub fn stop_session(&mut self) {

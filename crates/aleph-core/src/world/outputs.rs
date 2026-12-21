@@ -56,6 +56,7 @@ impl World {
         self.emit_desktops_changed();
         // screens without a home for their desktops yet may adopt now
         self.expire_grace_periods();
+        self.autoload_on(id);
         id
     }
 
@@ -133,6 +134,7 @@ impl World {
             if let Some(o) = self.output_mut(id) {
                 o.status = OutputStatus::Away;
             }
+            self.scenes_output_gone(id);
             self.emit_desktops_changed();
             self.refocus_if_hidden();
         }

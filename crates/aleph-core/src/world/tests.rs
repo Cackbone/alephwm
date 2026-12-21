@@ -469,3 +469,92 @@ fn home_shows_the_origin_and_comes_back() {
     assert!(d.view(d.dp).center.distance2(Point::new(0.0, 0.0)) < 1e4);
     d.check();
 }
+
+const SCENE: &str = r#"
+[snap]
+gap = 10
+
+[scene.dev]
+output = "HDMI-A-2"
+desktop = 2
+anchor = "canvas"
+focus = "editor"
+
+[[scene.dev.window]]
+name = "editor"
+app_id = "emacs"
+command = "emacs {dir}"
+rect = [0, 0, 800, 600]
+
+[[scene.dev.window]]
+name = "term"
+command = "kitty --directory {dir}"
+beside = { of = "editor", side = "right" }
+
+[[scene.dev.window]]
+command = "kitty"
+beside = { of = "term", side = "below", align = "end" }
+size = [300, 200]
+"#;
+
+/// The windows a scene asked to start: each one created from its launch and mapped at
+/// `sizes` (the size the app picks when the scene doesn't say).
+fn open_launched(d: &mut Desk, sizes: &[Size]) -> Vec<(String, WindowId)> {
+    let spawns: Vec<(String, LaunchId)> =
+        d.w.take_effects()
+            .into_iter()
+            .filter_map(|e| match e {
+                Effect::Spawn { command, launch } => Some((command, launch)),
+                _ => None,
+            })
+            .collect();
+    let mut out = Vec::new();
+    for ((command, launch), size) in spawns.into_iter().zip(sizes) {
+        let id = d.w.window_created(NewWindow { app_id: "x".into(), launch: Some(launch), ..NewWindow::default() });
+        let size = d.w.window(id).unwrap().props.size.unwrap_or(*size);
+        d.w.window_mapped(id, size);
+        out.push((command, id));
+    }
+    d.check();
+    out
+}
+
+#[test]
+fn a_scene_opens_each_window_in_its_place() {
+    let mut d = Desk::new(SCENE);
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    d.run("scene load dev dir=/src");
+    let opened = open_launched(&mut d, &[Size::new(1.0, 1.0), Size::new(500.0, 400.0), Size::new(1.0, 1.0)]);
+    assert_eq!(opened[0].0, "emacs /src", "variables filled in");
+    assert_eq!(opened[1].0, "kitty --directory /src");
+    let rect = |id| d.w.window(id).unwrap().rect;
+    assert_eq!(rect(opened[0].1), Rect::new(0.0, 0.0, 800.0, 600.0));
+    assert_eq!(rect(opened[1].1), Rect::new(810.0, 0.0, 500.0, 400.0), "right of the editor, top aligned");
+    assert_eq!(rect(opened[2].1), Rect::new(1010.0, 410.0, 300.0, 200.0), "below the terminal, right edges lined up");
+    // on HDMI's desktop 2, shown there, with the named window focused
+    assert_eq!(d.w.window_output(opened[0].1), Some(d.hdmi));
+    assert_eq!(d.number_shown(d.hdmi), 2);
+    assert_eq!(d.w.focused(), Some(opened[0].1));
+
+    d.run("scene close dev");
+    let closed: Vec<WindowId> =
+        d.w.take_effects().into_iter().filter_map(|e| if let Effect::Close(w) = e { Some(w) } else { None }).collect();
+    assert_eq!(closed.len(), 3);
+}
+
+#[test]
+fn a_scene_reuses_open_windows_and_goes_beside_others() {
+    let mut d = Desk::new(SCENE.replace("anchor = \"canvas\"", "anchor = \"view\"").as_str());
+    d.w.pointer_motion(d.hdmi, Point::new(10.0, 10.0));
+    d.run("desktop 2");
+    let emacs = d.open("emacs", Rect::new(3000.0, 3000.0, 700.0, 500.0));
+    let other = d.open("firefox", Rect::new(-300.0, -300.0, 800.0, 600.0));
+    d.w.take_effects();
+    d.run("scene load dev dir=/src");
+    let spawned = d.w.take_effects().iter().filter(|e| matches!(e, Effect::Spawn { .. })).count();
+    assert_eq!(spawned, 2, "the open emacs is reused, the two terminals start");
+    let editor = d.w.window(emacs).unwrap().rect;
+    let firefox = d.w.window(other).unwrap().rect;
+    assert!(!editor.overlaps(&firefox), "the group went beside the window in the way: {editor:?}");
+    assert_eq!(editor.x, firefox.right() + 10.0);
+}

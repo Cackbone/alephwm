@@ -15,7 +15,7 @@ use std::str::FromStr;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-pub use action::{Action, ActionError, DesktopRef, Direction, OutputRef, Zoom};
+pub use action::{Action, ActionError, DesktopRef, Direction, OutputRef, SceneCommand, Zoom};
 pub use bind::{
     ComboError, KeyCombo, ModKey, Mods, MouseCombo, MouseContext, MouseInput, keysym_from_name, keysym_name,
 };
@@ -655,62 +655,224 @@ pub enum SceneOutputGone {
     Close,
 }
 
-/// A saved layout: windows at given places on a screen's desktop, and a view.
+/// A group of windows opened together, each straight into its place: on a binding, at
+/// login, or from IPC (`scene load NAME`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Scene {
-    pub output: String,
-    #[serde(default = "first_desktop")]
-    pub desktop: u8,
+    /// The screen it opens on.
     #[serde(default)]
-    pub view: Option<SceneView>,
-    /// Open by itself when its screen is present.
+    pub output: SceneOutput,
+    /// The desktop of that screen.
+    #[serde(default)]
+    pub desktop: SceneDesktop,
+    /// What the windows' positions are relative to.
+    #[serde(default)]
+    pub anchor: SceneAnchor,
+    /// What happens when windows are already where the scene goes.
+    #[serde(default)]
+    pub when_occupied: WhenOccupied,
+    /// Matching open windows move into their places instead of new ones being started.
+    #[serde(default = "yes")]
+    pub reuse: bool,
+    /// The window (by `name`) focused once it opens; otherwise the focus stays.
+    #[serde(default)]
+    pub focus: Option<String>,
+    /// The view once the windows are in place.
+    #[serde(default)]
+    pub view: SceneViewMode,
+    /// Open by itself when its screen is there (at start, and when it comes back).
     #[serde(default)]
     pub autoload: bool,
     #[serde(default = "keep")]
     pub when_output_gone: SceneOutputGone,
-    /// Seconds the screen must stay unplugged before `close` applies.
-    #[serde(default = "ten")]
-    pub gone_after: f64,
-    /// Seconds the screen must stay plugged in before the scene opens again.
-    #[serde(default = "two")]
-    pub back_after: f64,
     #[serde(default, rename = "window")]
     pub windows: Vec<SceneWindow>,
 }
 
-fn first_desktop() -> u8 {
-    1
+fn yes() -> bool {
+    true
 }
 fn keep() -> SceneOutputGone {
     SceneOutputGone::Keep
 }
-fn ten() -> f64 {
-    10.0
-}
-fn two() -> f64 {
-    2.0
+
+/// The screen a scene opens on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum SceneOutput {
+    /// The screen with the focus.
+    #[default]
+    Focused,
+    /// The screen under the pointer.
+    Cursor,
+    /// A screen by connector name.
+    Named(String),
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SceneView {
-    pub center: [f64; 2],
-    #[serde(default = "one")]
-    pub zoom: f64,
+impl<'de> Deserialize<'de> for SceneOutput {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<SceneOutput, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "focused" => SceneOutput::Focused,
+            "cursor" => SceneOutput::Cursor,
+            name => SceneOutput::Named(name.to_string()),
+        })
+    }
 }
 
+/// The desktop a scene opens on.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum SceneDesktop {
+    /// The screen's current desktop.
+    #[default]
+    Current,
+    Number(u8),
+    /// The screen's first desktop with no window.
+    Empty,
+}
+
+impl<'de> Deserialize<'de> for SceneDesktop {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<SceneDesktop, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Number(u8),
+            Word(String),
+        }
+        match Raw::deserialize(d)? {
+            Raw::Number(n) => Ok(SceneDesktop::Number(n)),
+            Raw::Word(w) if w == "current" => Ok(SceneDesktop::Current),
+            Raw::Word(w) if w == "empty" => Ok(SceneDesktop::Empty),
+            Raw::Word(w) => Err(serde::de::Error::custom(format!(
+                "desktop must be a number, \"current\" or \"empty\", not \"{w}\""
+            ))),
+        }
+    }
+}
+
+/// What a scene's window positions are relative to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SceneAnchor {
+    /// The centre of the view (where you are looking).
+    #[default]
+    View,
+    /// Canvas coordinates as written (saved layouts).
+    Canvas,
+    /// The centre of the focused window.
+    Focused,
+    /// The whole group placed like one new window (the placement setting).
+    Free,
+}
+
+/// What a scene does when windows are already where it goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WhenOccupied {
+    /// The group goes next to the windows there.
+    #[default]
+    Beside,
+    /// As written, on top of them.
+    Overlap,
+    /// The windows in the way move out of the group's area.
+    MoveAside,
+    /// The first empty desktop of the screen instead.
+    EmptyDesktop,
+}
+
+/// The view once a scene is in place.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum SceneViewMode {
+    /// As it was.
+    #[default]
+    Keep,
+    /// Framing the scene's windows.
+    Fit,
+    /// A given view: its centre (relative like the windows) and zoom.
+    Exact { center: [f64; 2], zoom: f64 },
+}
+
+impl<'de> Deserialize<'de> for SceneViewMode {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<SceneViewMode, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Word(String),
+            Exact {
+                center: [f64; 2],
+                #[serde(default = "one")]
+                zoom: f64,
+            },
+        }
+        match Raw::deserialize(d)? {
+            Raw::Word(w) if w == "keep" => Ok(SceneViewMode::Keep),
+            Raw::Word(w) if w == "fit" => Ok(SceneViewMode::Fit),
+            Raw::Word(w) => Err(serde::de::Error::custom(format!(
+                "view must be \"keep\", \"fit\" or {{ center = [x, y], zoom = z }}, not \"{w}\""
+            ))),
+            Raw::Exact { center, zoom } => Ok(SceneViewMode::Exact { center, zoom }),
+        }
+    }
+}
+
+/// One window of a scene.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneWindow {
-    pub app_id: String,
+    /// For `focus` and for other windows placed `beside` it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Recognises the window, for reuse: exact text or `/regex/`.
+    #[serde(default)]
+    pub app_id: Option<Matcher>,
     #[serde(default)]
     pub title: Option<Matcher>,
-    /// Shell command that opens it when it isn't open.
+    /// Shell command that opens it; `{variable}`s come from the load request.
     #[serde(default)]
     pub command: Option<String>,
-    /// Top-left corner and size, canvas coordinates.
-    pub rect: [f64; 4],
+    /// Top-left corner and size: `[x, y, w, h]`.
+    #[serde(default)]
+    pub rect: Option<[f64; 4]>,
+    /// Top-left corner, with `size` or at the size the app picks.
+    #[serde(default)]
+    pub at: Option<[f64; 2]>,
+    #[serde(default)]
+    pub size: Option<[f64; 2]>,
+    /// Next to another window of the scene.
+    #[serde(default)]
+    pub beside: Option<Beside>,
+}
+
+/// A window placed next to another one of its scene, with the gap between them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Beside {
+    /// The other window's `name`.
+    pub of: String,
+    #[serde(default)]
+    pub side: Side,
+    #[serde(default)]
+    pub align: Align,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
+    Below,
+    Above,
+}
+
+/// How a window `beside` another lines up with it along that side.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Align {
+    /// Top edges (left and right sides) or left edges (above and below).
+    #[default]
+    Start,
+    Center,
+    End,
 }
 
 /// A shell command run on an event.
@@ -811,6 +973,40 @@ impl Config {
                 }
             }
         }
+        // one file per scene: `scenes/NAME.toml` next to the configuration
+        let scenes_dir = path.parent().unwrap_or(Path::new(".")).join("scenes");
+        if let Ok(entries) = std::fs::read_dir(&scenes_dir) {
+            let mut files: Vec<PathBuf> =
+                entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "toml")).collect();
+            files.sort();
+            for file in files {
+                let Some(name) = file.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
+                let text = match std::fs::read_to_string(&file) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        errors.push(ConfigError { location: file.display().to_string(), message: e.to_string() });
+                        continue;
+                    }
+                };
+                let table = match text.parse::<toml::Table>() {
+                    Ok(table) => table,
+                    Err(e) => {
+                        errors.push(ConfigError { location: file.display().to_string(), message: e.to_string() });
+                        continue;
+                    }
+                };
+                if let Err(e) = Scene::deserialize(toml::Value::Table(table.clone())) {
+                    errors.push(ConfigError { location: file.display().to_string(), message: e.to_string() });
+                    continue;
+                }
+                {
+                    let scenes = merged.entry("scene").or_insert_with(|| toml::Value::Table(toml::Table::new()));
+                    if let Some(scenes) = scenes.as_table_mut() {
+                        scenes.entry(name).or_insert(toml::Value::Table(table));
+                    }
+                }
+            }
+        }
         if !errors.is_empty() {
             return Err(ConfigErrors(errors));
         }
@@ -855,13 +1051,37 @@ impl Config {
             }
         }
         for (name, scene) in &self.scenes {
-            if !(1..=9).contains(&scene.desktop) {
-                problem(format!("scene.{name}"), "desktop must be 1 to 9".into());
+            let at = format!("scene.{name}");
+            if let SceneDesktop::Number(n) = scene.desktop
+                && !(1..=9).contains(&n)
+            {
+                problem(at.clone(), "desktop must be 1 to 9".into());
             }
-            for w in &scene.windows {
-                if w.rect[2] <= 0.0 || w.rect[3] <= 0.0 {
-                    problem(format!("scene.{name}"), format!("window {}: empty rect", w.app_id));
+            let names: Vec<&str> = scene.windows.iter().filter_map(|w| w.name.as_deref()).collect();
+            for (i, w) in scene.windows.iter().enumerate() {
+                let which = w.name.clone().unwrap_or_else(|| format!("#{}", i + 1));
+                let ways = [w.rect.is_some(), w.at.is_some(), w.beside.is_some()].iter().filter(|b| **b).count();
+                if ways > 1 {
+                    problem(at.clone(), format!("window {which}: give one of rect, at or beside"));
                 }
+                if w.rect.is_some_and(|r| r[2] <= 0.0 || r[3] <= 0.0)
+                    || w.size.is_some_and(|s| s[0] <= 0.0 || s[1] <= 0.0)
+                {
+                    problem(at.clone(), format!("window {which}: empty size"));
+                }
+                if w.command.is_none() && w.app_id.is_none() {
+                    problem(at.clone(), format!("window {which}: needs a command or an app_id"));
+                }
+                if let Some(b) = &w.beside
+                    && (!names.contains(&b.of.as_str()) || w.name.as_deref() == Some(b.of.as_str()))
+                {
+                    problem(at.clone(), format!("window {which}: beside names no other window \"{}\"", b.of));
+                }
+            }
+            if let Some(f) = &scene.focus
+                && !names.contains(&f.as_str())
+            {
+                problem(at.clone(), format!("focus names no window \"{f}\""));
             }
         }
         let mut modes: Vec<&BTreeMap<KeyCombo, Bind>> = self.modes.values().collect();
@@ -1042,16 +1262,32 @@ mod tests {
     #[test]
     fn includes_merge_into_the_main_file() {
         let dir = std::env::temp_dir().join(format!("alephwm-config-test-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("scenes")).unwrap();
-        std::fs::write(dir.join("config.toml"), "include = [\"scenes\"]\n[[window_rule]]\napp_id = \"a\"\n").unwrap();
+        std::fs::create_dir_all(dir.join("more")).unwrap();
+        std::fs::write(dir.join("config.toml"), "include = [\"more\"]\n[[window_rule]]\napp_id = \"a\"\n").unwrap();
         std::fs::write(
-            dir.join("scenes/show.toml"),
-            "[[window_rule]]\napp_id = \"b\"\n[scene.show]\noutput = \"DP-1\"\n[[scene.show.window]]\napp_id = \"clock\"\nrect = [0, 0, 600, 180]\n",
+            dir.join("more/show.toml"),
+            "[[window_rule]]\napp_id = \"b\"\n[scene.show]\noutput = \"DP-1\"\n[[scene.show.window]]\ncommand = \"clock\"\nrect = [0, 0, 600, 180]\n",
         )
         .unwrap();
         let config = Config::load(&dir.join("config.toml")).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(config.window_rules.len(), 2);
-        assert_eq!(config.scenes["show"].windows[0].app_id, "clock");
+        assert_eq!(config.scenes["show"].windows[0].command.as_deref(), Some("clock"));
+    }
+
+    #[test]
+    fn scene_files_are_read_one_per_scene() {
+        let dir = std::env::temp_dir().join(format!("alephwm-scene-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("scenes")).unwrap();
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+        std::fs::write(dir.join("scenes/dev.toml"), "focus = \"ed\"\n[[window]]\nname = \"ed\"\ncommand = \"emacs\"\n")
+            .unwrap();
+        std::fs::write(dir.join("scenes/bad.toml"), "anchor = \"nowhere\"\n").unwrap();
+        let errors = Config::load(&dir.join("config.toml")).unwrap_err();
+        assert!(errors.to_string().contains("bad.toml"), "{errors}");
+        std::fs::remove_file(dir.join("scenes/bad.toml")).unwrap();
+        let config = Config::load(&dir.join("config.toml")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(config.scenes["dev"].focus.as_deref(), Some("ed"));
     }
 }

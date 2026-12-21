@@ -120,6 +120,9 @@ pub struct Desktop {
     pub fullscreen: Option<WindowId>,
     /// Mapped windows, bottom to top.
     pub stack: Vec<WindowId>,
+    /// Windows placed so far in the spiral: the first at the centre, then each on the next
+    /// side of the others (right, below, left, above).
+    pub spiral: usize,
 }
 
 /// Where a window lives.

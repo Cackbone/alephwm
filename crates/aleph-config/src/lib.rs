@@ -222,6 +222,10 @@ impl Default for Focus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Placement {
+    /// Around the desktop's windows, turning clockwise like the squares of a golden
+    /// spiral: right of them, below, left, above, each centred on that side; the first at
+    /// the centre of the canvas. Dialogs open over the window they belong to.
+    Spiral,
     /// Beside the focused window when it is in view, without overlapping others.
     NearFocus,
     /// In the middle of the view.
@@ -242,7 +246,7 @@ pub struct Windows {
 
 impl Default for Windows {
     fn default() -> Windows {
-        Windows { placement: Placement::NearFocus, nudge: 20.0, min_size: 120.0 }
+        Windows { placement: Placement::Spiral, nudge: 20.0, min_size: 120.0 }
     }
 }
 
@@ -269,8 +273,13 @@ pub struct ViewConfig {
     pub animation_ms: u32,
     /// Factor applied by `zoom in` / `zoom out`.
     pub zoom_step: f64,
+    /// The furthest out zooming goes, whatever is on the desktop.
     pub zoom_min: f64,
+    /// The furthest in: at 1, windows are never drawn larger than their real size.
     pub zoom_max: f64,
+    /// Zooming out stops once every window of the desktop fits on the screen (though
+    /// always allowing down to 50%).
+    pub zoom_out_to_fit: bool,
     /// Screen pixels left around the windows framed by `overview`.
     pub overview_padding: f64,
     /// Screen pixels kept around a window the view moves to show.
@@ -285,7 +294,8 @@ impl Default for ViewConfig {
             animation_ms: 200,
             zoom_step: 1.25,
             zoom_min: 0.05,
-            zoom_max: 4.0,
+            zoom_max: 1.0,
+            zoom_out_to_fit: true,
             overview_padding: 160.0,
             margin: 24.0,
             pan_step: 200.0,

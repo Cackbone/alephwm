@@ -202,7 +202,12 @@ impl Aleph {
                 return;
             }
             self.click_focus();
-        } else if state == ButtonState::Released && self.input.suppressed_buttons.remove(&button) {
+        } else if state == ButtonState::Released
+            && self.input.suppressed_buttons.remove(&button)
+            && !pointer.is_grabbed()
+        {
+            // the app didn't get the press, so it doesn't get the release; a drag the press
+            // started still gets it, to end
             return;
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });

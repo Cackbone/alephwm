@@ -286,6 +286,22 @@ impl World {
         self.desktops.get_mut(&d).expect("checked").overview_return = Some(current);
     }
 
+    /// How far out zooming goes on a desktop: down to where all its windows fit on the
+    /// screen (never stopping above 50%), or `zoom_min`.
+    fn zoom_floor(&self, d: DesktopId) -> f64 {
+        let cfg = &self.config.view;
+        if !cfg.zoom_out_to_fit {
+            return cfg.zoom_min;
+        }
+        let rects: Vec<_> =
+            self.desktops[&d].stack.iter().filter_map(|w| self.windows.get(w)).map(|w| w.rect).collect();
+        let fit = match (layout::bounding_box(&rects), self.desktop_viewport(d)) {
+            (Some(bbox), Some(vp)) => vp.framing(&bbox, cfg.overview_padding, 1.0, cfg.zoom_min).zoom,
+            _ => 1.0,
+        };
+        fit.min(0.5).max(cfg.zoom_min)
+    }
+
     fn zoom(&mut self, output: OutputId, z: Zoom, pointer: Option<(OutputId, Point)>) {
         let Some(o) = self.output(output) else { return };
         let d = o.current;
@@ -298,7 +314,11 @@ impl World {
             Zoom::Reset => default_zoom,
             Zoom::To(level) => level,
         };
-        let level = level.clamp(self.config.view.zoom_min, self.config.view.zoom_max);
+        // the limits never push the zoom the other way than asked
+        let level = match z {
+            Zoom::Reset => level,
+            _ => level.clamp(self.zoom_floor(d).min(vp.view.zoom), self.config.view.zoom_max.max(vp.view.zoom)),
+        };
         let anchor = match pointer {
             Some((o, at)) if o == output => at,
             _ => vp.usable_screen().center(),

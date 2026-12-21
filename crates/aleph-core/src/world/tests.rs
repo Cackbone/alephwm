@@ -300,7 +300,7 @@ fn resizing_keeps_the_anchor_in_place() {
 
 #[test]
 fn new_windows_open_beside_the_focused_one() {
-    let mut d = Desk::new("");
+    let mut d = Desk::new("[windows]\nplacement = \"near-focus\"\n");
     d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
     let a = d.w.window_created(NewWindow::default());
     d.w.window_mapped(a, Size::new(800.0, 600.0));
@@ -377,4 +377,36 @@ fn a_window_bigger_than_the_screen_is_brought_down_to_fit() {
     assert_eq!(asked, Some(Size::new(1920.0 - 48.0, 1080.0 - 48.0)));
     let vp = d.w.target_viewport(d.hdmi).unwrap();
     assert!(vp.usable_canvas().contains_rect(&d.w.window(id).unwrap().rect));
+}
+
+#[test]
+fn new_windows_turn_around_the_others_in_a_spiral() {
+    let mut d = Desk::new("");
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    fn open(w: &mut World, width: f64, height: f64) -> Rect {
+        let id = w.window_created(NewWindow::default());
+        w.window_mapped(id, Size::new(width, height));
+        w.window(id).unwrap().rect
+    }
+    let first = open(&mut d.w, 800.0, 600.0);
+    assert_eq!(first.center(), Point::new(0.0, 0.0));
+    let right = open(&mut d.w, 400.0, 300.0);
+    assert_eq!((right.x, right.center().y), (first.right() + 14.0, 0.0));
+    let below = open(&mut d.w, 500.0, 200.0);
+    let group = crate::layout::bounding_box(&[first, right]).unwrap();
+    assert_eq!((below.y, below.center().x), (group.bottom() + 14.0, group.center().x));
+    let left = open(&mut d.w, 300.0, 300.0);
+    let group = crate::layout::bounding_box(&[first, right, below]).unwrap();
+    assert_eq!((left.right(), left.center().y), (group.x - 14.0, group.center().y));
+    let above = open(&mut d.w, 300.0, 100.0);
+    let group = crate::layout::bounding_box(&[first, right, below, left]).unwrap();
+    assert_eq!((above.bottom(), above.center().x), (group.y - 14.0, group.center().x));
+    // a dialog opens over its window, outside the spiral
+    let parent = d.w.focused().unwrap();
+    let dialog = d.w.window_created(NewWindow { parent: Some(parent), ..NewWindow::default() });
+    d.w.window_mapped(dialog, Size::new(200.0, 100.0));
+    assert_eq!(d.w.window(dialog).unwrap().rect.center(), above.center());
+    let next = open(&mut d.w, 100.0, 100.0);
+    let group = crate::layout::bounding_box(&[first, right, below, left, above]).unwrap();
+    assert_eq!(next.x, group.right() + 14.0);
 }

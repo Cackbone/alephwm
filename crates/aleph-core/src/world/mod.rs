@@ -393,6 +393,7 @@ impl World {
                 overview_return: None,
                 fullscreen: None,
                 stack: Vec::new(),
+                spiral: 0,
             },
         );
         self.emit_desktops_changed();

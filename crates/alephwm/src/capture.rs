@@ -149,7 +149,7 @@ impl Aleph {
             renderer.create_buffer(Fourcc::Abgr8888, buffer_size).map_err(|e| e.to_string())?;
         let mut fb = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
         let elements: Vec<_> = scene
-            .elements(renderer, index)
+            .elements_for(renderer, index, true)
             .into_iter()
             .filter(|e| draw_cursor || e.kind() != Kind::Cursor)
             .map(|e| RelocateRenderElement::from_element(e, (-origin.x, -origin.y), Relocate::Relative))

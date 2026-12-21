@@ -4,12 +4,13 @@ use aleph_core::VisibleKind;
 use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRenderElement};
 use smithay::backend::renderer::element::surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree};
 use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
-use smithay::backend::renderer::element::{AsRenderElements, Kind, render_elements};
+use smithay::backend::renderer::element::{AsRenderElements, Id, Kind, render_elements};
 use smithay::backend::renderer::gles::element::PixelShaderElement;
 use smithay::backend::renderer::gles::{GlesPixelProgram, GlesRenderer, Uniform, UniformName, UniformType};
+use smithay::backend::renderer::utils::CommitCounter;
 use smithay::desktop::layer_map_for_output;
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
-use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -183,6 +184,12 @@ impl SceneRef<'_> {
 
     /// Everything one screen shows, front to back.
     pub fn elements(&self, renderer: &mut GlesRenderer, index: usize) -> Vec<ScreenElement> {
+        self.elements_for(renderer, index, false)
+    }
+
+    /// The screen's elements; for a capture (`capture`), windows and layers whose rules
+    /// say so are hidden: windows drawn as a dark block, layers left out.
+    pub fn elements_for(&self, renderer: &mut GlesRenderer, index: usize, capture: bool) -> Vec<ScreenElement> {
         let screen = &self.screens[index];
         let region = screen.region;
         let s = screen.draw;
@@ -243,6 +250,16 @@ impl SceneRef<'_> {
         let layers = |layer: Layer, renderer: &mut GlesRenderer, out: &mut Vec<ScreenElement>| {
             for l in map.layers_on(layer).rev() {
                 let Some(geo) = map.layer_geometry(l) else { continue };
+                if capture
+                    && self
+                        .world
+                        .config()
+                        .layer_rules
+                        .iter()
+                        .any(|r| r.hide_from_capture == Some(true) && r.namespace.matches(l.namespace()))
+                {
+                    continue;
+                }
                 let origin = at(geo.loc.x as f64, geo.loc.y as f64);
                 let elems: Vec<Surf> = l.render_elements(renderer, origin, Scale::from(1.0), 1.0);
                 push_surfaces(elems, origin, s, out);
@@ -257,8 +274,22 @@ impl SceneRef<'_> {
                 let alpha = (self.world.window(v.window).map_or(1.0, |w| w.props.opacity) * v.alpha) as f32;
                 let geo = win.window.geometry();
                 let origin = at(v.rect.x - geo.loc.x as f64 * v.zoom, v.rect.y - geo.loc.y as f64 * v.zoom);
-                let elems: Vec<Surf> = win.window.render_elements(renderer, origin, Scale::from(1.0), alpha);
-                push_surfaces(elems, origin, s * v.zoom, out);
+                if capture && self.world.window(v.window).is_some_and(|w| w.props.hide_from_capture) {
+                    let size = Size::from(((v.rect.w * s).round() as i32, (v.rect.h * s).round() as i32));
+                    let block = Rectangle::new(at(v.rect.x, v.rect.y), size);
+                    let color = [0.05 * v.alpha as f32, 0.05 * v.alpha as f32, 0.07 * v.alpha as f32, v.alpha as f32];
+                    let e = SolidColorRenderElement::new(
+                        Id::new(),
+                        block,
+                        CommitCounter::default(),
+                        color,
+                        Kind::Unspecified,
+                    );
+                    crop_solid(e, out);
+                } else {
+                    let elems: Vec<Surf> = win.window.render_elements(renderer, origin, Scale::from(1.0), alpha);
+                    push_surfaces(elems, origin, s * v.zoom, out);
+                }
                 if v.kind != VisibleKind::Fullscreen {
                     let bw = self
                         .world

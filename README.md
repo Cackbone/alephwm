@@ -109,6 +109,10 @@ on_close = "previous"             # or "nearest", "none"
 app_id = "/^(pavucontrol|nm-connection-editor)$/"   # exact text, or /regex/
 size = [900, 600]
 
+[[window_rule]]
+app_id = "org.keepassxc.KeePassXC"
+hide_from_capture = true          # a dark block in screenshots, recordings and shares
+
 [[output]]
 name = "eDP-1"
 scale = 1.25
@@ -117,7 +121,8 @@ scale = 1.25
 Other sections: `[view]` (zoom limits, pan step, `animation_ms` for the view and
 windows, 0 for none), `[snap]` (gap between windows),
 `[hotplug]` (what an unplugged screen's desktops do), `[decorations]` (borders),
-`[[layer_rule]]`, `[nested]` (running in a window) and `include = [...]` for other files.
+`[[layer_rule]]` (`hide_from_capture` by namespace, e.g. notifications), `[nested]`
+(running in a window) and `include = [...]` for other files.
 `alephwm msg binds` lists the bindings in effect.
 
 ### Actions

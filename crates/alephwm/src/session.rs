@@ -41,6 +41,7 @@ impl Aleph {
             self.lock_after_frame();
             self.update_idle_inhibit();
             self.capture_after_frame();
+            self.refresh_toplevels();
         }
         self.world.advance(self.start.elapsed());
         self.apply_effects();

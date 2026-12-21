@@ -186,6 +186,7 @@ pub struct Aleph {
     pub output_capture_source_state: OutputCaptureSourceState,
     pub image_copy_capture_state: ImageCopyCaptureState,
     pub capture: crate::capture::CaptureState,
+    pub toplevels: crate::toplevels::ToplevelsState,
     pub seat: Seat<Aleph>,
 }
 
@@ -223,6 +224,7 @@ impl Aleph {
         let idle_inhibit_state = IdleInhibitManagerState::new::<Aleph>(&dh);
         let output_capture_source_state = OutputCaptureSourceState::new::<Aleph>(&dh);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Aleph>(&dh);
+        let toplevels = crate::toplevels::ToplevelsState::new(&dh);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
@@ -310,6 +312,7 @@ impl Aleph {
             output_capture_source_state,
             image_copy_capture_state,
             capture: Default::default(),
+            toplevels,
             seat,
         })
     }

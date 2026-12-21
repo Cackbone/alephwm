@@ -285,6 +285,8 @@ impl Aleph {
                 (done(r), false)
             }
             Request::Debug(DebugRequest::Click { button }) => (done(self.debug_click(&button)), false),
+            Request::Debug(DebugRequest::Press { button }) => (done(self.debug_button(&button, true)), false),
+            Request::Debug(DebugRequest::Release { button }) => (done(self.debug_button(&button, false)), false),
             Request::Debug(DebugRequest::Screenshot { path }) => {
                 (done(self.screenshot(std::path::Path::new(&path))), false)
             }

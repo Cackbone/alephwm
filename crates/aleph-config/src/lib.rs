@@ -16,7 +16,9 @@ use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 pub use action::{Action, ActionError, DesktopRef, Direction, OutputRef, Zoom};
-pub use bind::{ComboError, KeyCombo, ModKey, Mods, MouseCombo, MouseInput, keysym_from_name, keysym_name};
+pub use bind::{
+    ComboError, KeyCombo, ModKey, Mods, MouseCombo, MouseContext, MouseInput, keysym_from_name, keysym_name,
+};
 
 /// The name of the mode active when no other is.
 pub const DEFAULT_MODE: &str = "default";
@@ -49,7 +51,8 @@ pub struct Config {
     /// Other binding modes, by name.
     #[serde(rename = "mode")]
     pub modes: BTreeMap<String, BTreeMap<KeyCombo, Bind>>,
-    /// Mouse bindings. Besides actions, `move`, `resize` and `pan` start a drag.
+    /// Mouse and touchpad bindings. Besides actions, `move`, `resize` and `pan` start a drag
+    /// (or follow a scroll or swipe), and `zoom` follows the wheel or a pinch.
     pub buttons: BTreeMap<MouseCombo, MouseAction>,
     #[serde(rename = "window_rule")]
     pub window_rules: Vec<WindowRule>,
@@ -511,8 +514,10 @@ pub enum MouseAction {
     Move,
     /// Resize the window under the pointer from its nearest corner.
     Resize,
-    /// Drag the canvas.
+    /// Drag the canvas; with scrolling and swipes, move it as they go.
     Pan,
+    /// Zoom around the pointer as the wheel turns or the fingers pinch.
+    Zoom,
     Action(Action),
 }
 
@@ -523,6 +528,7 @@ impl<'de> Deserialize<'de> for MouseAction {
             "move" => MouseAction::Move,
             "resize" => MouseAction::Resize,
             "pan" => MouseAction::Pan,
+            "zoom" => MouseAction::Zoom,
             other => MouseAction::Action(other.parse().map_err(de::Error::custom)?),
         })
     }
@@ -534,6 +540,7 @@ impl fmt::Display for MouseAction {
             MouseAction::Move => f.write_str("move"),
             MouseAction::Resize => f.write_str("resize"),
             MouseAction::Pan => f.write_str("pan"),
+            MouseAction::Zoom => f.write_str("zoom"),
             MouseAction::Action(a) => a.fmt(f),
         }
     }

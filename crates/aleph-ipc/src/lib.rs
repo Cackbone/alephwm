@@ -91,6 +91,16 @@ pub enum DebugRequest {
         #[serde(default = "left")]
         button: String,
     },
+    /// Press a button and keep it down (a drag starts; `pointer` moves it).
+    Press {
+        #[serde(default = "left")]
+        button: String,
+    },
+    /// Release a pressed button.
+    Release {
+        #[serde(default = "left")]
+        button: String,
+    },
     /// Save what the screens show as a PNG file.
     Screenshot { path: String },
 }

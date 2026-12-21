@@ -4,7 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use aleph_config::Config;
-use smithay::backend::input::{AbsolutePositionEvent, Event, InputEvent};
+use aleph_config::MouseInput;
+use smithay::backend::input::{
+    AbsolutePositionEvent, Event, GestureBeginEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputEvent,
+};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend, WinitInput};
@@ -121,7 +124,29 @@ impl Aleph {
             }
             InputEvent::PointerButton { event } => self.on_button::<WinitInput>(event),
             InputEvent::PointerAxis { event } => self.on_axis::<WinitInput>(event),
-            _ => {}
+            InputEvent::GesturePinchBegin { event } => {
+                self.gesture_begin(MouseInput::Pinch, GestureBeginEvent::<WinitInput>::fingers(&event))
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                let (dx, dy) = (
+                    GesturePinchUpdateEvent::<WinitInput>::delta_x(&event),
+                    GesturePinchUpdateEvent::<WinitInput>::delta_y(&event),
+                );
+                self.gesture_update(Some(event.scale()), dx, dy)
+            }
+            InputEvent::GesturePinchEnd { .. } => self.gesture_end(),
+            InputEvent::GestureSwipeBegin { event } => {
+                self.gesture_begin(MouseInput::Swipe, GestureBeginEvent::<WinitInput>::fingers(&event))
+            }
+            InputEvent::GestureSwipeUpdate { event } => {
+                let (dx, dy) = (
+                    GestureSwipeUpdateEvent::<WinitInput>::delta_x(&event),
+                    GestureSwipeUpdateEvent::<WinitInput>::delta_y(&event),
+                );
+                self.gesture_update(None, dx, dy)
+            }
+            InputEvent::GestureSwipeEnd { .. } => self.gesture_end(),
+            other => tracing::debug!("input from the host not handled: {other:?}"),
         }
     }
 

@@ -157,7 +157,7 @@ impl<'de> Deserialize<'de> for KeyCombo {
     }
 }
 
-/// A mouse button or scroll direction.
+/// A mouse button, scroll or touchpad gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MouseInput {
     Left,
@@ -165,10 +165,30 @@ pub enum MouseInput {
     Middle,
     Side,
     Extra,
+    /// One notch of the wheel (or a touchpad scroll's worth), in one direction: for actions.
     ScrollUp,
     ScrollDown,
     ScrollLeft,
     ScrollRight,
+    /// The mouse wheel, any direction, as it turns: for `zoom` and `pan`.
+    Wheel,
+    /// Two-finger touchpad scrolling, as it goes: for `pan` and `zoom`.
+    TouchpadScroll,
+    /// Two-finger touchpad pinch: for `zoom`.
+    Pinch,
+    /// Three-finger touchpad swipe: for `pan`.
+    Swipe,
+}
+
+/// Where the pointer must be for a mouse binding to apply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum MouseContext {
+    #[default]
+    Anywhere,
+    /// On the empty canvas (or the wallpaper): no window or panel under the pointer.
+    Canvas,
+    /// Over a window.
+    Window,
 }
 
 impl MouseInput {
@@ -183,6 +203,10 @@ impl MouseInput {
             MouseInput::ScrollDown => "scroll-down",
             MouseInput::ScrollLeft => "scroll-left",
             MouseInput::ScrollRight => "scroll-right",
+            MouseInput::Wheel => "wheel",
+            MouseInput::TouchpadScroll => "touchpad-scroll",
+            MouseInput::Pinch => "pinch",
+            MouseInput::Swipe => "swipe",
         }
     }
 
@@ -191,9 +215,10 @@ impl MouseInput {
     }
 }
 
-/// A mouse combination for `[buttons]`.
+/// A mouse combination for `[buttons]`: `canvas:left`, `mod+wheel`, `window:alt+right`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MouseCombo {
+    pub on: MouseContext,
     pub mods: Mods,
     pub input: MouseInput,
 }
@@ -202,7 +227,16 @@ impl FromStr for MouseCombo {
     type Err = ComboError;
 
     fn from_str(text: &str) -> Result<MouseCombo, ComboError> {
-        let (mods, word) = split(text.trim())?;
+        let text = text.trim();
+        let (on, rest) = match text.split_once(':') {
+            Some(("canvas", rest)) => (MouseContext::Canvas, rest),
+            Some(("window", rest)) => (MouseContext::Window, rest),
+            Some((other, _)) => {
+                return Err(ComboError(format!("`{text}`: unknown place `{other}` (canvas, window)")));
+            }
+            None => (MouseContext::Anywhere, text),
+        };
+        let (mods, word) = split(rest.trim())?;
         let input = match word {
             "left" => MouseInput::Left,
             "right" => MouseInput::Right,
@@ -213,19 +247,29 @@ impl FromStr for MouseCombo {
             "scroll-down" => MouseInput::ScrollDown,
             "scroll-left" => MouseInput::ScrollLeft,
             "scroll-right" => MouseInput::ScrollRight,
+            "wheel" => MouseInput::Wheel,
+            "touchpad-scroll" => MouseInput::TouchpadScroll,
+            "pinch" => MouseInput::Pinch,
+            "swipe" => MouseInput::Swipe,
             other => {
                 return Err(ComboError(format!(
-                    "`{text}`: unknown mouse input `{other}` (left, right, middle, side, extra, scroll-up, …)"
+                    "`{text}`: unknown mouse input `{other}` (left, right, middle, side, extra, scroll-up, wheel, \
+                     touchpad-scroll, pinch, swipe, …)"
                 )));
             }
         };
-        Ok(MouseCombo { mods, input })
+        Ok(MouseCombo { on, mods, input })
     }
 }
 
 impl fmt::Display for MouseCombo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}{}", self.mods, self.input.name())
+        let on = match self.on {
+            MouseContext::Anywhere => "",
+            MouseContext::Canvas => "canvas:",
+            MouseContext::Window => "window:",
+        };
+        write!(f, "{on}{}{}", self.mods, self.input.name())
     }
 }
 

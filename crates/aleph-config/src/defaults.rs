@@ -81,11 +81,22 @@ pub fn has_mode(name: &str) -> bool {
 
 pub fn buttons() -> BTreeMap<MouseCombo, MouseAction> {
     [
+        // the empty canvas needs no modifier
+        ("canvas:left", "pan"),
+        ("canvas:touchpad-scroll", "pan"),
+        ("canvas:wheel", "zoom"),
+        ("canvas:pinch", "zoom"),
+        // anywhere, over windows too
         ("mod+left", "pan"),
+        ("mod+touchpad-scroll", "pan"),
+        ("mod+wheel", "zoom"),
+        ("mod+pinch", "zoom"),
+        ("swipe", "pan"),
+        // windows
         ("alt+left", "move"),
         ("alt+right", "resize"),
-        ("mod+scroll-up", "zoom in"),
-        ("mod+scroll-down", "zoom out"),
+        ("alt+middle", "fit"),
+        ("mod+middle", "fullscreen"),
     ]
     .iter()
     .map(|(combo, action)| {
@@ -94,6 +105,7 @@ pub fn buttons() -> BTreeMap<MouseCombo, MouseAction> {
             "pan" => MouseAction::Pan,
             "move" => MouseAction::Move,
             "resize" => MouseAction::Resize,
+            "zoom" => MouseAction::Zoom,
             other => MouseAction::Action(other.parse().expect("built-in action")),
         };
         (combo, action)

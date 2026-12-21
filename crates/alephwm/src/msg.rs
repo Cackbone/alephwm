@@ -88,6 +88,16 @@ pub enum Debug {
         #[arg(default_value = "left")]
         button: String,
     },
+    /// Press a button and keep it down (then `pointer` drags).
+    Press {
+        #[arg(default_value = "left")]
+        button: String,
+    },
+    /// Release a pressed button.
+    Release {
+        #[arg(default_value = "left")]
+        button: String,
+    },
     /// Save what the screens show as a PNG file.
     Screenshot { path: PathBuf },
 }
@@ -126,6 +136,8 @@ pub fn run(msg: Msg) -> anyhow::Result<()> {
         Msg::Debug(Debug::Plug { output }) => Request::Debug(DebugRequest::Plug { output }),
         Msg::Debug(Debug::Pointer { output, x, y }) => Request::Debug(DebugRequest::Pointer { output, x, y }),
         Msg::Debug(Debug::Click { button }) => Request::Debug(DebugRequest::Click { button }),
+        Msg::Debug(Debug::Press { button }) => Request::Debug(DebugRequest::Press { button }),
+        Msg::Debug(Debug::Release { button }) => Request::Debug(DebugRequest::Release { button }),
         Msg::Debug(Debug::Screenshot { path }) => {
             let path = std::path::absolute(path)?;
             Request::Debug(DebugRequest::Screenshot { path: path.to_string_lossy().into_owned() })

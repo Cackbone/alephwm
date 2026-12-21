@@ -1,6 +1,8 @@
 //! Running actions: from bindings, IPC requests and hooks.
 
-use aleph_config::{Action, DEFAULT_MODE, DesktopRef, Direction, Mods, MouseAction, MouseInput, OutputRef, Zoom};
+use aleph_config::{
+    Action, DEFAULT_MODE, DesktopRef, Direction, Mods, MouseAction, MouseContext, MouseInput, OutputRef, Zoom,
+};
 use aleph_ipc::Target;
 
 use super::{Effect, Subject, World};
@@ -32,12 +34,21 @@ impl World {
         Some(bind.repeat)
     }
 
-    /// The mouse binding for a button or scroll with these modifiers, if any.
-    pub fn mouse_binding(&self, mods: Mods, input: MouseInput) -> Option<MouseAction> {
+    /// The mouse binding for a button, scroll or gesture with these modifiers, the pointer
+    /// being on the empty canvas or over a window (or a panel), if any.
+    pub fn mouse_binding(&self, mods: Mods, input: MouseInput, on: MouseContext) -> Option<MouseAction> {
         if self.mode != DEFAULT_MODE {
             return None;
         }
-        self.binds.button(mods, input).cloned()
+        self.binds.button(on, mods, input).cloned()
+    }
+
+    /// Zooms a screen by a factor around a point of it, following the wheel or fingers
+    /// (no animation).
+    pub fn zoom_by(&mut self, output: OutputId, factor: f64, at: Point) {
+        let Some(d) = self.output(output).map(|o| o.current) else { return };
+        let Some(view) = self.displayed_view(d) else { return };
+        self.zoom(output, Zoom::To(view.zoom * factor), Some((output, at)));
     }
 
     /// Runs an action on the focused window and active screen.

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use aleph_config::{Bind, Config, DEFAULT_MODE, ModKey, Mods, MouseAction, MouseCombo, MouseInput};
+use aleph_config::{Bind, Config, DEFAULT_MODE, ModKey, Mods, MouseAction, MouseContext, MouseInput};
 use aleph_ipc::BindInfo;
 
 #[derive(Debug, Clone)]
@@ -17,7 +17,16 @@ struct KeyBind {
 #[derive(Debug, Clone, Default)]
 pub struct Bindings {
     modes: HashMap<String, Vec<KeyBind>>,
-    buttons: Vec<(Mods, MouseInput, String, MouseAction)>,
+    buttons: Vec<MouseBind>,
+}
+
+#[derive(Debug, Clone)]
+struct MouseBind {
+    on: MouseContext,
+    mods: Mods,
+    input: MouseInput,
+    trigger: String,
+    action: MouseAction,
 }
 
 /// The modifiers to hold for a binding. With Alt as the main modifier, bindings written
@@ -48,8 +57,12 @@ impl Bindings {
         let buttons = config
             .buttons
             .iter()
-            .map(|(MouseCombo { mods, input }, action)| {
-                (resolve(*mods, mod_key), *input, MouseCombo { mods: *mods, input: *input }.to_string(), action.clone())
+            .map(|(combo, action)| MouseBind {
+                on: combo.on,
+                mods: resolve(combo.mods, mod_key),
+                input: combo.input,
+                trigger: combo.to_string(),
+                action: action.clone(),
             })
             .collect();
         Bindings { modes, buttons }
@@ -75,8 +88,11 @@ impl Bindings {
     }
 
     /// The mouse binding for a button or scroll with these modifiers.
-    pub fn button(&self, mods: Mods, input: MouseInput) -> Option<&MouseAction> {
-        self.buttons.iter().find(|b| b.0 == mods && b.1 == input).map(|b| &b.3)
+    /// The mouse binding for an input with these modifiers, the pointer being `on` the
+    /// canvas or a window: one for that place first, then one for anywhere.
+    pub fn button(&self, on: MouseContext, mods: Mods, input: MouseInput) -> Option<&MouseAction> {
+        let find = |ctx: MouseContext| self.buttons.iter().find(|b| b.on == ctx && b.mods == mods && b.input == input);
+        find(on).or_else(|| find(MouseContext::Anywhere)).map(|b| &b.action)
     }
 
     /// Every binding, for cheat sheets.
@@ -94,11 +110,11 @@ impl Bindings {
                 });
             }
         }
-        for (_, _, trigger, action) in &self.buttons {
+        for b in &self.buttons {
             out.push(BindInfo {
                 mode: DEFAULT_MODE.into(),
-                trigger: trigger.clone(),
-                action: action.to_string(),
+                trigger: b.trigger.clone(),
+                action: b.action.to_string(),
                 description: None,
             });
         }
@@ -140,8 +156,13 @@ mod tests {
         assert!(binds.key(DEFAULT_MODE, Mods::ALT, Some(q), q).is_some());
         assert!(binds.key(DEFAULT_MODE, Mods::SUPER, Some(q), q).is_none());
         // with Alt as mod, Alt's own bindings move to Ctrl+Alt instead of colliding
-        assert_eq!(binds.button(Mods::ALT, MouseInput::Left), Some(&MouseAction::Pan));
-        assert_eq!(binds.button(Mods::CTRL | Mods::ALT, MouseInput::Left), Some(&MouseAction::Move));
+        let anywhere = MouseContext::Anywhere;
+        assert_eq!(binds.button(anywhere, Mods::ALT, MouseInput::Left), Some(&MouseAction::Pan));
+        assert_eq!(binds.button(anywhere, Mods::CTRL | Mods::ALT, MouseInput::Left), Some(&MouseAction::Move));
+        // the empty canvas pans and zooms with no modifier; a window keeps its clicks
+        assert_eq!(binds.button(MouseContext::Canvas, Mods::NONE, MouseInput::Left), Some(&MouseAction::Pan));
+        assert_eq!(binds.button(MouseContext::Canvas, Mods::NONE, MouseInput::Wheel), Some(&MouseAction::Zoom));
+        assert_eq!(binds.button(MouseContext::Window, Mods::NONE, MouseInput::Left), None);
         let tab = keysym_from_name("Tab").unwrap();
         assert!(binds.key(DEFAULT_MODE, Mods::CTRL | Mods::ALT, Some(tab), tab).is_some());
     }

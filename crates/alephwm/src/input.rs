@@ -1,6 +1,6 @@
 //! Keyboard and pointer input: bindings first, then the apps.
 
-use aleph_config::{Mods, MouseAction, MouseInput};
+use aleph_config::{Mods, MouseAction, MouseContext, MouseInput};
 use aleph_core::layout::Edges;
 use aleph_core::{OutputId, Point, WindowId};
 use smithay::backend::input::{
@@ -39,6 +39,14 @@ pub struct InputState {
     pub scroll_acc: f64,
     /// The bound key being held, repeating.
     pub repeat: Option<Repeat>,
+    /// The touchpad gesture a binding is following.
+    pub gesture: Option<Gesture>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Gesture {
+    Zoom { output: OutputId, scale: f64 },
+    Pan { output: OutputId },
 }
 
 pub struct Repeat {
@@ -167,20 +175,27 @@ impl Aleph {
 
     /// A press and a release, for tests driven over IPC.
     pub fn debug_click(&mut self, button: &str) -> Result<(), String> {
+        self.debug_button(button, true)?;
+        self.debug_button(button, false)
+    }
+
+    /// A press or a release alone, for drags driven over IPC.
+    pub fn debug_button(&mut self, button: &str, pressed: bool) -> Result<(), String> {
         let code = match button {
             "left" => BTN_LEFT,
             "right" => BTN_RIGHT,
             "middle" => BTN_MIDDLE,
             other => return Err(format!("unknown button {other}")),
         };
-        self.button(code, ButtonState::Pressed, InputTime::now());
-        self.button(code, ButtonState::Released, InputTime::now());
+        let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
+        self.button(code, state, InputTime::now());
         Ok(())
     }
 
     fn button(&mut self, button: u32, state: ButtonState, time: InputTime) {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
+        tracing::debug!(button, ?state, grabbed = pointer.is_grabbed(), "button event");
         if state == ButtonState::Pressed && !pointer.is_grabbed() {
             if self.button_binding(button, serial) {
                 self.input.suppressed_buttons.insert(button);
@@ -192,6 +207,65 @@ impl Aleph {
         }
         pointer.button(self, &ButtonEvent { button, state, serial, time });
         pointer.frame(self);
+    }
+
+    /// Whether the pointer is on the empty canvas (the wallpaper counts) or over a window
+    /// or a panel.
+    fn pointer_context(&self, output: OutputId, at: Point) -> MouseContext {
+        match self.surface_under(output, at) {
+            None => MouseContext::Canvas,
+            Some(u) if u.window.is_none() && u.layer.as_ref().is_some_and(|l| l.layer() == Layer::Background) => {
+                MouseContext::Canvas
+            }
+            Some(_) => MouseContext::Window,
+        }
+    }
+
+    /// A touchpad gesture starts: a binding may follow it (pinch to zoom, swipe to pan).
+    pub fn gesture_begin(&mut self, input: MouseInput, fingers: u32) {
+        self.input.gesture = None;
+        let wanted = match input {
+            MouseInput::Pinch => 2,
+            MouseInput::Swipe => 3,
+            _ => return,
+        };
+        let Some((output, at)) = self.world.pointer() else { return };
+        if fingers != wanted {
+            return;
+        }
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let mods = mods_of(&keyboard.modifier_state());
+        let on = self.pointer_context(output, at);
+        let action = self.world.mouse_binding(mods, input, on);
+        tracing::debug!(?input, fingers, ?mods, ?on, ?action, "gesture");
+        self.input.gesture = match action {
+            Some(MouseAction::Zoom) => Some(Gesture::Zoom { output, scale: 1.0 }),
+            Some(MouseAction::Pan) => Some(Gesture::Pan { output }),
+            _ => None,
+        };
+    }
+
+    /// A gesture moves: `scale` is the pinch's total since it began, `dx`/`dy` the
+    /// fingers' motion since the last update.
+    pub fn gesture_update(&mut self, scale: Option<f64>, dx: f64, dy: f64) {
+        match self.input.gesture {
+            Some(Gesture::Zoom { output, scale: last }) => {
+                let Some(scale) = scale.filter(|s| *s > 0.0) else { return };
+                self.input.gesture = Some(Gesture::Zoom { output, scale });
+                if let Some((o, at)) = self.world.pointer()
+                    && o == output
+                {
+                    self.world.zoom_by(output, scale / last, at);
+                }
+            }
+            Some(Gesture::Pan { output }) => self.world.pan_by(output, dx, dy),
+            None => return,
+        }
+        self.apply_effects();
+    }
+
+    pub fn gesture_end(&mut self) {
+        self.input.gesture = None;
     }
 
     /// A button press with modifiers held: a mouse binding may take it.
@@ -206,8 +280,11 @@ impl Aleph {
         };
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let mods = mods_of(&keyboard.modifier_state());
-        let Some(action) = self.world.mouse_binding(mods, input) else { return false };
         let Some((output, at)) = self.world.pointer() else { return false };
+        let on = self.pointer_context(output, at);
+        let action = self.world.mouse_binding(mods, input, on);
+        tracing::debug!(?mods, ?input, ?on, ?action, "button");
+        let Some(action) = action else { return false };
         let window = self.world.window_at(output, at);
         match action {
             MouseAction::Move | MouseAction::Resize => {
@@ -216,6 +293,7 @@ impl Aleph {
                 self.begin_drag(Some(id), kind, output, at, serial);
             }
             MouseAction::Pan => self.begin_drag(None, DragKind::Pan, output, at, serial),
+            MouseAction::Zoom => return false,
             MouseAction::Action(a) => {
                 let _ = self.world.dispatch_at_pointer(&a, output, at);
                 self.apply_effects();
@@ -336,13 +414,14 @@ impl Aleph {
         let v = event
             .amount(Axis::Vertical)
             .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
-        // a scroll binding?
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let mods = mods_of(&keyboard.modifier_state());
-        if mods != Mods::NONE
-            && let Some((output, at)) = self.world.pointer()
-        {
-            let input = if v < 0.0 {
+        if let Some((output, at)) = self.world.pointer() {
+            let on = self.pointer_context(output, at);
+            let wheel = matches!(source, AxisSource::Wheel | AxisSource::WheelTilt);
+            tracing::debug!(?source, h, v, ?mods, ?on, "scroll");
+            // an action bound to a scroll direction runs once per notch
+            let direction = if v < 0.0 {
                 Some(MouseInput::ScrollUp)
             } else if v > 0.0 {
                 Some(MouseInput::ScrollDown)
@@ -353,19 +432,37 @@ impl Aleph {
             } else {
                 None
             };
-            if let Some(input) = input
-                && let Some(action) = self.world.mouse_binding(mods, input)
+            if let Some(input) = direction
+                && let Some(MouseAction::Action(action)) = self.world.mouse_binding(mods, input, on)
             {
-                let amount = if v != 0.0 { v.abs() } else { h.abs() };
-                self.input.scroll_acc += amount;
+                self.input.scroll_acc += if v != 0.0 { v.abs() } else { h.abs() };
                 while self.input.scroll_acc >= 15.0 {
                     self.input.scroll_acc -= 15.0;
-                    if let MouseAction::Action(a) = &action {
-                        let _ = self.world.dispatch_at_pointer(a, output, at);
-                    }
+                    let _ = self.world.dispatch_at_pointer(&action, output, at);
                 }
                 self.apply_effects();
                 return;
+            }
+            // panning and zooming follow the wheel or the fingers
+            let input = if wheel { MouseInput::Wheel } else { MouseInput::TouchpadScroll };
+            match self.world.mouse_binding(mods, input, on) {
+                Some(MouseAction::Pan) => {
+                    self.world.pan_by(output, -h, -v);
+                    self.apply_effects();
+                    return;
+                }
+                Some(MouseAction::Zoom) => {
+                    let factor = if wheel {
+                        let notches = event.amount_v120(Axis::Vertical).map_or(v / 15.0, |n| n / 120.0);
+                        self.world.config().view.zoom_step.powf(-notches)
+                    } else {
+                        (-v / 300.0).exp()
+                    };
+                    self.world.zoom_by(output, factor, at);
+                    self.apply_effects();
+                    return;
+                }
+                _ => {}
             }
         }
         self.input.scroll_acc = 0.0;

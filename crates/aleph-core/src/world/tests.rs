@@ -589,3 +589,21 @@ fn saving_a_desktop_writes_a_scene_that_loads_back() {
     let Some(Effect::SaveScene { scene, .. }) = d.w.take_effects().pop() else { panic!("no scene") };
     assert!(scene.relative && scene.output.is_none());
 }
+
+#[test]
+fn loading_a_scene_again_puts_its_windows_back() {
+    let mut d = Desk::new(
+        "[scene.pair]\nanchor = \"canvas\"\n[[scene.pair.window]]\napp_id = \"x\"\ncommand = \"a\"\nrect = [0, 0, 400, 300]\n\
+         [[scene.pair.window]]\napp_id = \"x\"\ncommand = \"b\"\nrect = [500, 0, 400, 300]\n",
+    );
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    d.run("scene load pair");
+    let opened = open_launched(&mut d, &[Size::new(1.0, 1.0), Size::new(1.0, 1.0)]);
+    d.w.move_window(opened[0].1, Point::new(-3000.0, 900.0));
+    d.run("scene load pair");
+    assert!(!d.w.take_effects().iter().any(|e| matches!(e, Effect::Spawn { .. })), "nothing new started");
+    assert_eq!(d.w.window(opened[0].1).unwrap().rect.origin(), Point::new(0.0, 0.0), "moved back");
+    d.run("scene close pair");
+    let closes = d.w.take_effects().iter().filter(|e| matches!(e, Effect::Close(_))).count();
+    assert_eq!(closes, 2, "the windows belong to the new load");
+}

@@ -63,7 +63,7 @@ impl World {
         let gap = self.config.snap.gap;
         let declared = declared_rects(&scene, gap);
         let group = layout::bounding_box(declared.iter().flatten());
-        let reusable = self.reusable_windows(&scene);
+        let reusable = self.reusable_windows(name, &scene);
         let mut offset = self.scene_offset(&scene, desktop, group);
         // windows already where the group goes
         if let Some(group) = group
@@ -130,9 +130,16 @@ impl World {
         for (index, slot) in scene.windows.iter().enumerate() {
             let at = SlotRef { instance: id, index };
             if scene.reuse
-                && let Some(w) = self.find_reusable(slot, &claimed)
+                && let Some(w) = self.find_reusable(name, slot, &claimed)
             {
                 claimed.push(w);
+                // taken from an earlier load of this scene
+                if let Some(old) = self.windows[&w].scene
+                    && let Some(i) = self.instance_mut(old.instance)
+                {
+                    i.slots[old.index].window = None;
+                    i.slots[old.index].launch = None;
+                }
                 if self.windows[&w].home != Home::Desktop(desktop) {
                     self.transfer(w, desktop);
                 }
@@ -491,24 +498,27 @@ impl World {
     }
 
     /// Open windows a scene could take for its slots.
-    fn reusable_windows(&self, scene: &Scene) -> Vec<WindowId> {
+    fn reusable_windows(&self, name: &str, scene: &Scene) -> Vec<WindowId> {
         if !scene.reuse {
             return Vec::new();
         }
         let mut claimed = Vec::new();
         for slot in &scene.windows {
-            if let Some(w) = self.find_reusable(slot, &claimed) {
+            if let Some(w) = self.find_reusable(name, slot, &claimed) {
                 claimed.push(w);
             }
         }
         claimed
     }
 
-    fn find_reusable(&self, slot: &SceneWindow, claimed: &[WindowId]) -> Option<WindowId> {
+    /// An open window for `slot`: one no scene holds, or one this same scene holds
+    /// (loading it again puts its windows back in place).
+    fn find_reusable(&self, name: &str, slot: &SceneWindow, claimed: &[WindowId]) -> Option<WindowId> {
         let app_id = slot.app_id.as_ref()?;
+        let free = |w: &Window| w.scene.is_none_or(|s| self.instance(s.instance).is_none_or(|i| i.name == name));
         self.windows
             .values()
-            .filter(|w| w.mapped && w.parent.is_none() && w.scene.is_none() && !claimed.contains(&w.id))
+            .filter(|w| w.mapped && w.parent.is_none() && free(w) && !claimed.contains(&w.id))
             .filter(|w| app_id.matches(&w.app_id) && slot.title.as_ref().is_none_or(|t| t.matches(&w.title)))
             .map(|w| w.id)
             .min()

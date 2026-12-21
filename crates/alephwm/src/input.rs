@@ -8,6 +8,7 @@ use smithay::backend::input::{
     PointerButtonEvent,
 };
 use smithay::input::keyboard::{FilterResult, ModifiersState};
+use smithay::input::keyboard::{Keycode, xkb};
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, Focus, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
     GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
@@ -92,9 +93,10 @@ fn mods_of(m: &ModifiersState) -> Mods {
 
 impl Aleph {
     pub fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
-        let keycode = event.key_code();
-        let state = event.state();
-        let time = event.time();
+        self.key(event.key_code(), event.state(), event.time());
+    }
+
+    fn key(&mut self, keycode: Keycode, state: KeyState, time: InputTime) {
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         if state == KeyState::Released && self.input.repeat.as_ref().is_some_and(|r| r.keycode == keycode.raw()) {
             self.stop_repeat();
@@ -180,6 +182,91 @@ impl Aleph {
     }
 
     /// A press or a release alone, for drags driven over IPC.
+    /// Press keys and release them, as from `alephwm msg debug key super+Return`. The
+    /// keycodes come from the keyboard layout in use, so `ampersand` presses the key that
+    /// types it.
+    pub fn debug_key(&mut self, combo: &str) -> Result<(), String> {
+        let (mods, key) = match combo.rsplit_once('+') {
+            Some((mods, "")) => (mods.strip_suffix('+').unwrap_or(mods), "+"),
+            Some((mods, key)) => (mods, key),
+            None => ("", combo),
+        };
+        let mut syms = Vec::new();
+        for m in mods.split('+').filter(|m| !m.is_empty()) {
+            syms.push(match m.to_ascii_lowercase().as_str() {
+                "super" | "logo" => "Super_L",
+                "shift" => "Shift_L",
+                "ctrl" | "control" => "Control_L",
+                "alt" => "Alt_L",
+                other => return Err(format!("unknown modifier {other}")),
+            });
+        }
+        let sym = if key.chars().count() == 1 {
+            xkb::utf32_to_keysym(key.chars().next().expect("one char") as u32)
+        } else {
+            match xkb::keysym_from_name(key, xkb::KEYSYM_NO_FLAGS) {
+                k if k.raw() != 0 => k,
+                _ => xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE),
+            }
+        };
+        if sym.raw() == 0 {
+            return Err(format!("unknown key {key}"));
+        }
+        let shifts = ["Shift_L", "ISO_Level3_Shift"];
+        let mut wanted: Vec<xkb::Keysym> =
+            syms.iter().chain(&shifts).map(|n| xkb::keysym_from_name(n, xkb::KEYSYM_NO_FLAGS)).collect();
+        wanted.push(sym);
+        let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
+        let found: Vec<Option<(Keycode, u32)>> = keyboard.with_xkb_state(self, |ctx| {
+            let Ok(xkb) = ctx.xkb().lock() else { return Vec::new() };
+            // SAFETY: only read, while the lock is held
+            let keymap = unsafe { xkb.keymap() };
+            let layout = xkb.active_layout().0;
+            wanted
+                .iter()
+                .map(|w| {
+                    let mut found = None;
+                    keymap.key_for_each(|keymap, code| {
+                        if found.is_none() {
+                            found = (0..keymap.num_levels_for_key(code, layout))
+                                .find(|l| keymap.key_get_syms_by_level(code, layout, *l).contains(w))
+                                .map(|l| (code, l));
+                        }
+                    });
+                    found
+                })
+                .collect()
+        });
+        if found.len() != wanted.len() {
+            return Err("no keyboard layout".into());
+        }
+        let mut codes = Vec::new();
+        for (name, f) in syms.iter().zip(&found) {
+            codes.push(f.ok_or_else(|| format!("no {name} key on this layout"))?.0);
+        }
+        let (code, level) = found[found.len() - 1].ok_or_else(|| format!("no key types {key} on this layout"))?;
+        let extra = match level {
+            0 => None,
+            1 => found[syms.len()],
+            _ => found[syms.len() + 1],
+        };
+        if let Some((c, _)) = extra
+            && !codes.contains(&c)
+        {
+            codes.push(c);
+        }
+        let time = InputTime::now();
+        for c in &codes {
+            self.key(*c, KeyState::Pressed, time);
+        }
+        self.key(code, KeyState::Pressed, time);
+        self.key(code, KeyState::Released, time);
+        for c in codes.iter().rev() {
+            self.key(*c, KeyState::Released, time);
+        }
+        Ok(())
+    }
+
     pub fn debug_button(&mut self, button: &str, pressed: bool) -> Result<(), String> {
         let code = match button {
             "left" => BTN_LEFT,
@@ -419,6 +506,29 @@ impl Aleph {
         let v = event
             .amount(Axis::Vertical)
             .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 / 120.0);
+        let scroll = Scroll {
+            source,
+            h,
+            v,
+            h120: event.amount_v120(Axis::Horizontal),
+            v120: event.amount_v120(Axis::Vertical),
+            time: event.time(),
+        };
+        self.scroll(scroll);
+    }
+
+    /// Scroll where the pointer is, as if from `alephwm msg debug scroll`.
+    pub fn debug_scroll(&mut self, dx: f64, dy: f64, touchpad: bool) {
+        let (source, h120, v120) = if touchpad {
+            (AxisSource::Finger, None, None)
+        } else {
+            (AxisSource::Wheel, Some(dx * 8.0), Some(dy * 8.0))
+        };
+        self.scroll(Scroll { source, h: dx, v: dy, h120, v120, time: InputTime::now() });
+    }
+
+    fn scroll(&mut self, event: Scroll) {
+        let Scroll { source, h, v, .. } = event;
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let mods = mods_of(&keyboard.modifier_state());
         if let Some((output, at)) = self.world.pointer() {
@@ -458,7 +568,7 @@ impl Aleph {
                 }
                 Some(MouseAction::Zoom) => {
                     let factor = if wheel {
-                        let notches = event.amount_v120(Axis::Vertical).map_or(v / 15.0, |n| n / 120.0);
+                        let notches = event.v120.map_or(v / 15.0, |n| n / 120.0);
                         self.world.config().view.zoom_step.powf(-notches)
                     } else {
                         (-v / 300.0).exp()
@@ -471,24 +581,25 @@ impl Aleph {
             }
         }
         self.input.scroll_acc = 0.0;
-        let mut frame = AxisFrame::new(event.time()).source(source);
+        let mut frame = AxisFrame::new(event.time).source(source);
         if h != 0.0 {
             frame = frame.value(Axis::Horizontal, h);
-            if let Some(d) = event.amount_v120(Axis::Horizontal) {
+            if let Some(d) = event.h120 {
                 frame = frame.v120(Axis::Horizontal, d as i32);
             }
         }
         if v != 0.0 {
             frame = frame.value(Axis::Vertical, v);
-            if let Some(d) = event.amount_v120(Axis::Vertical) {
+            if let Some(d) = event.v120 {
                 frame = frame.v120(Axis::Vertical, d as i32);
             }
         }
         if source == AxisSource::Finger {
-            if event.amount(Axis::Horizontal) == Some(0.0) {
+            // fingers lifted: kinetic scrolling may follow
+            if h == 0.0 {
                 frame = frame.stop(Axis::Horizontal);
             }
-            if event.amount(Axis::Vertical) == Some(0.0) {
+            if v == 0.0 {
                 frame = frame.stop(Axis::Vertical);
             }
         }
@@ -593,4 +704,14 @@ impl PointerGrab<Aleph> for DragGrab {
     fn unset(&mut self, data: &mut Aleph) {
         data.drag_end();
     }
+}
+
+/// One scroll event, from a device or from `alephwm msg debug scroll`.
+struct Scroll {
+    source: AxisSource,
+    h: f64,
+    v: f64,
+    h120: Option<f64>,
+    v120: Option<f64>,
+    time: InputTime,
 }

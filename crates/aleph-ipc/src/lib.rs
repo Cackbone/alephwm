@@ -101,8 +101,32 @@ pub enum DebugRequest {
         #[serde(default = "left")]
         button: String,
     },
+    /// Press keys and release them, as on a keyboard: `super+Return`, `super+shift+q`,
+    /// `alt+Tab`, `Escape`. Keys are keysym names or single characters; a key needing
+    /// shift on the keyboard layout gets it.
+    Key { combo: String },
+    /// Scroll where the pointer is, in pixels: a mouse wheel (15 per notch) or two fingers.
+    Scroll {
+        dx: f64,
+        dy: f64,
+        #[serde(default)]
+        touchpad: bool,
+    },
+    /// A two-finger pinch on the touchpad to `scale` (above 1 spreads the fingers).
+    Pinch { scale: f64 },
+    /// A swipe on the touchpad with `fingers` fingers.
+    Swipe {
+        dx: f64,
+        dy: f64,
+        #[serde(default = "three")]
+        fingers: u32,
+    },
     /// Save what the screens show as a PNG file.
     Screenshot { path: String },
+}
+
+fn three() -> u32 {
+    3
 }
 
 fn left() -> String {

@@ -98,6 +98,28 @@ pub enum Debug {
         #[arg(default_value = "left")]
         button: String,
     },
+    /// Press and release keys: `super+Return`, `super+shift+q`, `Escape`.
+    Key { combo: String },
+    /// Scroll where the pointer is: a mouse wheel (15 per notch), or two fingers.
+    Scroll {
+        #[arg(allow_hyphen_values = true)]
+        dx: f64,
+        #[arg(allow_hyphen_values = true)]
+        dy: f64,
+        #[arg(long)]
+        touchpad: bool,
+    },
+    /// Pinch on the touchpad to a scale (above 1 spreads the fingers).
+    Pinch { scale: f64 },
+    /// Swipe on the touchpad.
+    Swipe {
+        #[arg(allow_hyphen_values = true)]
+        dx: f64,
+        #[arg(allow_hyphen_values = true)]
+        dy: f64,
+        #[arg(long, default_value_t = 3)]
+        fingers: u32,
+    },
     /// Save what the screens show as a PNG file.
     Screenshot { path: PathBuf },
 }
@@ -138,6 +160,10 @@ pub fn run(msg: Msg) -> anyhow::Result<()> {
         Msg::Debug(Debug::Click { button }) => Request::Debug(DebugRequest::Click { button }),
         Msg::Debug(Debug::Press { button }) => Request::Debug(DebugRequest::Press { button }),
         Msg::Debug(Debug::Release { button }) => Request::Debug(DebugRequest::Release { button }),
+        Msg::Debug(Debug::Key { combo }) => Request::Debug(DebugRequest::Key { combo }),
+        Msg::Debug(Debug::Scroll { dx, dy, touchpad }) => Request::Debug(DebugRequest::Scroll { dx, dy, touchpad }),
+        Msg::Debug(Debug::Pinch { scale }) => Request::Debug(DebugRequest::Pinch { scale }),
+        Msg::Debug(Debug::Swipe { dx, dy, fingers }) => Request::Debug(DebugRequest::Swipe { dx, dy, fingers }),
         Msg::Debug(Debug::Screenshot { path }) => {
             let path = std::path::absolute(path)?;
             Request::Debug(DebugRequest::Screenshot { path: path.to_string_lossy().into_owned() })

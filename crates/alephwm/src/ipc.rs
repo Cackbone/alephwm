@@ -287,6 +287,25 @@ impl Aleph {
             Request::Debug(DebugRequest::Click { button }) => (done(self.debug_click(&button)), false),
             Request::Debug(DebugRequest::Press { button }) => (done(self.debug_button(&button, true)), false),
             Request::Debug(DebugRequest::Release { button }) => (done(self.debug_button(&button, false)), false),
+            Request::Debug(DebugRequest::Key { combo }) => (done(self.debug_key(&combo)), false),
+            Request::Debug(DebugRequest::Scroll { dx, dy, touchpad }) => {
+                self.debug_scroll(dx, dy, touchpad);
+                (done(Ok(())), false)
+            }
+            Request::Debug(DebugRequest::Pinch { scale }) => {
+                self.gesture_begin(aleph_config::MouseInput::Pinch, 2);
+                self.gesture_update(Some(scale), 0.0, 0.0);
+                self.gesture_end();
+                self.apply_effects();
+                (done(Ok(())), false)
+            }
+            Request::Debug(DebugRequest::Swipe { dx, dy, fingers }) => {
+                self.gesture_begin(aleph_config::MouseInput::Swipe, fingers);
+                self.gesture_update(None, dx, dy);
+                self.gesture_end();
+                self.apply_effects();
+                (done(Ok(())), false)
+            }
             Request::Debug(DebugRequest::Screenshot { path }) => {
                 (done(self.screenshot(std::path::Path::new(&path))), false)
             }

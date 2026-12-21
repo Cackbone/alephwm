@@ -1,6 +1,7 @@
 //! The `alephwm` command.
 
 mod backend;
+mod capture;
 mod handlers;
 mod headless;
 mod idle;

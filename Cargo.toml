@@ -29,7 +29,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 git = "https://github.com/Smithay/smithay.git"
 rev = "ac5991ed2ac4280bf2af99003f21279dc7a9275f"
 default-features = false
-features = ["backend_winit", "renderer_gl", "wayland_frontend", "desktop"]
+features = ["backend_winit", "backend_drm", "renderer_gl", "wayland_frontend", "desktop"]
 
 [profile.release]
 debug = "line-tables-only"

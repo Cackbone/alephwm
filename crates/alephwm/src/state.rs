@@ -27,6 +27,8 @@ use smithay::wayland::dmabuf::{DmabufGlobal, DmabufState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::idle_notify::IdleNotifierState;
+use smithay::wayland::image_capture_source::OutputCaptureSourceState;
+use smithay::wayland::image_copy_capture::ImageCopyCaptureState;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::pointer_constraints::PointerConstraintsState;
@@ -180,6 +182,10 @@ pub struct Aleph {
     pub idle_inhibit_state: IdleInhibitManagerState,
     /// Surfaces holding idle off while shown.
     pub idle_inhibitors: Vec<WlSurface>,
+    #[allow(dead_code)] // holds its protocol global
+    pub output_capture_source_state: OutputCaptureSourceState,
+    pub image_copy_capture_state: ImageCopyCaptureState,
+    pub capture: crate::capture::CaptureState,
     pub seat: Seat<Aleph>,
 }
 
@@ -215,6 +221,8 @@ impl Aleph {
         let session_lock_state = SessionLockManagerState::new::<Aleph, _>(&dh, |_| true);
         let idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
         let idle_inhibit_state = IdleInhibitManagerState::new::<Aleph>(&dh);
+        let output_capture_source_state = OutputCaptureSourceState::new::<Aleph>(&dh);
+        let image_copy_capture_state = ImageCopyCaptureState::new::<Aleph>(&dh);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
@@ -299,6 +307,9 @@ impl Aleph {
             idle_notifier_state,
             idle_inhibit_state,
             idle_inhibitors: Vec::new(),
+            output_capture_source_state,
+            image_copy_capture_state,
+            capture: Default::default(),
             seat,
         })
     }

@@ -246,7 +246,7 @@ impl World {
             self.active = Some(output);
         }
         self.pointer = Some((output, at));
-        if !self.config.focus.follows_mouse {
+        if !self.config.focus.follows_mouse || self.locked {
             return;
         }
         if let Some(w) = over
@@ -265,7 +265,9 @@ impl World {
     pub fn pointer_click_over(&mut self, output: OutputId, at: Point, over: Option<WindowId>) {
         self.pointer = Some((output, at));
         self.active = Some(output);
-        if let Some(w) = over {
+        if let Some(w) = over
+            && !self.locked
+        {
             self.set_focus(Some(w), Cause::Click);
         }
     }

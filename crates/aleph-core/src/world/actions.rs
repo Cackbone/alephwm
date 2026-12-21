@@ -37,7 +37,7 @@ impl World {
     /// The mouse binding for a button, scroll or gesture with these modifiers, the pointer
     /// being on the empty canvas or over a window (or a panel), if any.
     pub fn mouse_binding(&self, mods: Mods, input: MouseInput, on: MouseContext) -> Option<MouseAction> {
-        if self.mode != DEFAULT_MODE {
+        if self.mode != DEFAULT_MODE || self.locked {
             return None;
         }
         self.binds.button(on, mods, input).cloned()
@@ -260,6 +260,14 @@ impl World {
             return Some(self.own_desktop(output, n));
         }
         self.desktop_by_key(owner, n).filter(|d| self.desktops[d].host == output)
+    }
+
+    /// Shows a desktop on the screen it is on and focuses there, as a bar asks.
+    pub fn activate_desktop(&mut self, id: DesktopId) {
+        let Some(host) = self.desktops.get(&id).map(|d| d.host) else { return };
+        if self.output(host).is_some_and(|o| o.status == OutputStatus::Connected && o.current != id) {
+            self.go_to_desktop(host, id);
+        }
     }
 
     /// The desktops a screen lists: its own by number, then hosted ones.

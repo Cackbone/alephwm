@@ -1,11 +1,14 @@
 //! The `alephwm` command.
 
 mod backend;
+mod capture;
 mod cursor;
 mod handlers;
 mod headless;
+mod idle;
 mod input;
 mod ipc;
+mod lock;
 mod msg;
 mod nested;
 mod render;
@@ -13,7 +16,9 @@ mod session;
 mod shell;
 mod spawn;
 mod state;
+mod toplevels;
 mod udev;
+mod workspaces;
 mod x11;
 
 use std::path::PathBuf;

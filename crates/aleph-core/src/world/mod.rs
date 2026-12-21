@@ -107,6 +107,8 @@ pub struct World {
     grabs: HashMap<WindowId, Grab>,
     effects: Vec<Effect>,
     events: Vec<Event>,
+    /// The session is locked: bindings and pointer focus are off.
+    locked: bool,
 }
 
 /// How long a `spawn` waits for its window.
@@ -136,7 +138,17 @@ impl World {
             grabs: HashMap::new(),
             effects: Vec::new(),
             events: Vec::new(),
+            locked: false,
         }
+    }
+
+    /// The session was locked or unlocked.
+    pub fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.locked
     }
 
     pub fn config(&self) -> &Config {

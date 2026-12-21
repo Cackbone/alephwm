@@ -26,6 +26,8 @@ render_elements! {
 
 /// The empty canvas.
 const CANVAS: [f32; 4] = [0.09, 0.09, 0.11, 1.0];
+/// A locked screen, around (or instead of) the lock surface.
+const LOCKED: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 /// A screen that is unplugged.
 const UNPLUGGED: [f32; 4] = [0.13, 0.13, 0.15, 1.0];
 /// The frame around and between screens (a window holding several).
@@ -82,11 +84,22 @@ type Surf = WaylandSurfaceRenderElement<GlesRenderer>;
 impl Aleph {
     /// Updates border and background buffers before drawing (they need `&mut`).
     pub fn prepare_frame(&mut self) {
+        self.frame_prepared = true;
+        let locked = self.world.is_locked();
+        if locked {
+            self.lock.drawn = true;
+        }
         let deco = self.config().decorations.clone();
         let focused = self.world.focused();
         for i in 0..self.screens.len() {
             let screen = &mut self.screens[i];
-            let color = if screen.plugged() { CANVAS } else { UNPLUGGED };
+            let color = if locked {
+                LOCKED
+            } else if screen.plugged() {
+                CANVAS
+            } else {
+                UNPLUGGED
+            };
             screen.background.update(screen.region.size.to_logical(1), color);
             let (id, s) = (screen.id, screen.draw);
             if let (Some(program), Some(vp)) = (&self.grid_program, self.world.viewport(id)) {
@@ -207,6 +220,23 @@ impl SceneRef<'_> {
             let elems: Vec<Surf> =
                 render_elements_from_surface_tree(renderer, surface, origin, Scale::from(1.0), 1.0, Kind::Cursor);
             push_surfaces(elems, origin, s, &mut out);
+        }
+
+        if self.world.is_locked() {
+            if let Some(surface) = crate::lock::lock_surface(&screen.output) {
+                let origin = region.loc;
+                let elems: Vec<Surf> = render_elements_from_surface_tree(
+                    renderer,
+                    &surface,
+                    origin,
+                    Scale::from(1.0),
+                    1.0,
+                    Kind::Unspecified,
+                );
+                push_surfaces(elems, origin, s, &mut out);
+            }
+            crop_solid(solid(&screen.background, region.loc), &mut out);
+            return out;
         }
 
         let map = layer_map_for_output(&screen.output);

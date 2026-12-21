@@ -25,6 +25,10 @@ use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
+use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
+use smithay::wayland::idle_notify::IdleNotifierState;
+use smithay::wayland::image_capture_source::OutputCaptureSourceState;
+use smithay::wayland::image_copy_capture::ImageCopyCaptureState;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::pointer_constraints::PointerConstraintsState;
@@ -33,6 +37,7 @@ use smithay::wayland::relative_pointer::RelativePointerManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
 use smithay::wayland::selection::wlr_data_control::DataControlState;
+use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::shell::wlr_layer::{Layer, WlrLayerShellState};
 use smithay::wayland::shell::xdg::XdgShellState;
 use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
@@ -136,6 +141,10 @@ pub struct Aleph {
     /// Asks which process X11 windows come from (see `x11`).
     pub x11_pids: Option<std::sync::mpsc::Sender<crate::x11::Query>>,
     pub ipc: Option<IpcServer>,
+    /// The lock screen's state (see `lock`).
+    pub lock: crate::lock::LockState,
+    /// A frame was prepared since the last `idle`: what follows a frame runs then.
+    pub frame_prepared: bool,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -167,6 +176,18 @@ pub struct Aleph {
     pub single_pixel_state: SinglePixelBufferState,
     pub dmabuf_state: DmabufState,
     pub dmabuf_global: Option<DmabufGlobal>,
+    pub session_lock_state: SessionLockManagerState,
+    pub idle_notifier_state: IdleNotifierState<Aleph>,
+    #[allow(dead_code)] // holds its protocol global
+    pub idle_inhibit_state: IdleInhibitManagerState,
+    /// Surfaces holding idle off while shown.
+    pub idle_inhibitors: Vec<WlSurface>,
+    #[allow(dead_code)] // holds its protocol global
+    pub output_capture_source_state: OutputCaptureSourceState,
+    pub image_copy_capture_state: ImageCopyCaptureState,
+    pub capture: crate::capture::CaptureState,
+    pub toplevels: crate::toplevels::ToplevelsState,
+    pub workspaces: crate::workspaces::WorkspacesState,
     pub seat: Seat<Aleph>,
 }
 
@@ -199,6 +220,13 @@ impl Aleph {
         let relative_pointer_state = RelativePointerManagerState::new::<Aleph>(&dh);
         let cursor_shape_state = CursorShapeManagerState::new::<Aleph>(&dh);
         let single_pixel_state = SinglePixelBufferState::new::<Aleph>(&dh);
+        let session_lock_state = SessionLockManagerState::new::<Aleph, _>(&dh, |_| true);
+        let idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
+        let idle_inhibit_state = IdleInhibitManagerState::new::<Aleph>(&dh);
+        let output_capture_source_state = OutputCaptureSourceState::new::<Aleph>(&dh);
+        let image_copy_capture_state = ImageCopyCaptureState::new::<Aleph>(&dh);
+        let toplevels = crate::toplevels::ToplevelsState::new(&dh);
+        let workspaces = crate::workspaces::WorkspacesState::new(&dh);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
@@ -256,6 +284,8 @@ impl Aleph {
             spawner: Spawner::default(),
             x11_pids: None,
             ipc: None,
+            lock: Default::default(),
+            frame_prepared: false,
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -277,6 +307,15 @@ impl Aleph {
             single_pixel_state,
             dmabuf_state: DmabufState::new(),
             dmabuf_global: None,
+            session_lock_state,
+            idle_notifier_state,
+            idle_inhibit_state,
+            idle_inhibitors: Vec::new(),
+            output_capture_source_state,
+            image_copy_capture_state,
+            capture: Default::default(),
+            toplevels,
+            workspaces,
             seat,
         })
     }
@@ -324,6 +363,9 @@ impl Aleph {
 
     /// The surface under a point of a screen: panels above, then windows, then panels below.
     pub fn surface_under(&self, output: OutputId, at: aleph_core::Point) -> Option<Under> {
+        if self.world.is_locked() {
+            return self.lock_under(output, at);
+        }
         let screen = self.screen(output)?;
         let global = Point::<f64, Logical>::from((screen.layout.x + at.x, screen.layout.y + at.y));
         let local = Point::<f64, Logical>::from((at.x, at.y));

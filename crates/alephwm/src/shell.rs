@@ -180,6 +180,7 @@ impl Aleph {
                     }
                     Effect::Quit => self.signal.stop(),
                     Effect::ReloadConfig => self.reload_config(),
+                    Effect::MonitorsPower(on) => self.monitors_power(on),
                 }
             }
         }
@@ -241,6 +242,7 @@ impl Aleph {
         match aleph_config::Config::load(&self.config_path) {
             Ok(config) => {
                 self.world.set_config(Arc::new(config));
+                self.reconfigure_devices();
                 self.world_event(aleph_ipc::Event::ConfigReloaded { error: None });
                 tracing::info!("configuration reloaded");
             }

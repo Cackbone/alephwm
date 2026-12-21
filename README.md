@@ -35,6 +35,33 @@ bindings open inside it.
 
 `alephwm --backend headless` runs with no display at all, for scripted tests.
 
+### On the screens
+
+Started from a text console (Ctrl+Alt+F3, log in, run `alephwm`), AlephWM drives the
+screens itself. Ctrl+Alt+F1…F12 switch to another console and back. Logs also go to
+`~/.local/state/alephwm/alephwm.log` (the previous run's in `alephwm.log.old`).
+
+As a login session, install `resources/alephwm.desktop` in `/usr/share/wayland-sessions/`;
+it runs `alephwm --session`, which also tells D-Bus services and systemd user units about
+the session (`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=alephwm`, …).
+
+Screens are set up from `[[output]]` sections, matched by connector name (`DP-1`,
+`HDMI-A-2`, `eDP-1`, as the kernel names them):
+
+```toml
+[[output]]
+name = "eDP-1"
+mode = "1920x1200@60"     # default: the screen's preferred mode
+position = [4480, 180]    # default: right of the others
+scale = 1.25
+```
+
+One GPU draws and drives the screens: the boot display's, or `ALEPHWM_DRM_DEVICE`
+(e.g. `/dev/dri/card1`). Only that GPU's EGL driver is loaded; apps keep access to all.
+The pointer comes from the cursor theme in `XCURSOR_THEME` and `XCURSOR_SIZE`.
+`power-off-monitors` turns the screens off until the next input (for an idle daemon:
+`swayidle timeout 600 'alephwm msg action power-off-monitors'`).
+
 ### Talking to it
 
 ```sh

@@ -50,6 +50,8 @@ pub enum Effect {
     },
     Quit,
     ReloadConfig,
+    /// Turn the screens on or off.
+    MonitorsPower(bool),
 }
 
 /// A window drawn on a screen right now.

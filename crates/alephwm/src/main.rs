@@ -1,6 +1,7 @@
 //! The `alephwm` command.
 
 mod backend;
+mod cursor;
 mod handlers;
 mod headless;
 mod input;
@@ -12,6 +13,7 @@ mod session;
 mod shell;
 mod spawn;
 mod state;
+mod udev;
 mod x11;
 
 use std::path::PathBuf;
@@ -32,9 +34,13 @@ struct Cli {
     #[arg(long)]
     check_config: bool,
 
-    /// Where to run. `nested`: in a window of the current session.
-    #[arg(long, value_enum, default_value_t = BackendKind::Nested)]
+    /// Where to run.
+    #[arg(long, value_enum, default_value_t = BackendKind::Auto)]
     backend: BackendKind,
+
+    /// Started as a login session: apps and services learn its environment.
+    #[arg(long)]
+    session: bool,
 
     #[command(subcommand)]
     command: Option<Command>,
@@ -42,6 +48,11 @@ struct Cli {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum BackendKind {
+    /// In a window when started from a graphical session, on the screens otherwise.
+    Auto,
+    /// On the screens, from a text console or a display manager.
+    Udev,
+    /// In a window of the current session.
     Nested,
     /// No display: frames are drawn offscreen (for tests; see `msg debug`).
     Headless,
@@ -86,8 +97,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    init_logging();
-    let result = match cli.backend {
+    init_logging(matches!(kind_of(cli.backend), BackendKind::Udev));
+    let result = match kind_of(cli.backend) {
+        BackendKind::Auto | BackendKind::Udev => udev::run(Arc::new(config), path, cli.session),
         BackendKind::Nested => nested::run(Arc::new(config), path),
         BackendKind::Headless => headless::run(Arc::new(config), path),
     };
@@ -100,8 +112,41 @@ fn main() -> ExitCode {
     }
 }
 
-fn init_logging() {
+/// `auto` resolved: in a window when started from a graphical session.
+fn kind_of(kind: BackendKind) -> BackendKind {
+    match kind {
+        BackendKind::Auto if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some() => {
+            BackendKind::Nested
+        }
+        BackendKind::Auto => BackendKind::Udev,
+        other => other,
+    }
+}
+
+/// Logs go to stderr; on the screens also to `$XDG_STATE_HOME/alephwm/alephwm.log` (the
+/// previous run's kept as `alephwm.log.old`), since nobody may be watching stderr.
+fn init_logging(to_file: bool) {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("alephwm=info,smithay=warn"));
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    let file = to_file.then(log_file).flatten();
+    match file {
+        Some(file) => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(std::io::stderr.and(std::sync::Mutex::new(file)))
+            .init(),
+        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+fn log_file() -> Option<std::fs::File> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    let dir = state.join("alephwm");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join("alephwm.log");
+    let _ = std::fs::rename(&path, dir.join("alephwm.log.old"));
+    std::fs::File::create(path).ok()
 }

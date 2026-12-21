@@ -112,6 +112,8 @@ impl World {
             }
             Action::Quit => self.effects.push(Effect::Quit),
             Action::ReloadConfig => self.effects.push(Effect::ReloadConfig),
+            Action::PowerOffMonitors => self.effects.push(Effect::MonitorsPower(false)),
+            Action::PowerOnMonitors => self.effects.push(Effect::MonitorsPower(true)),
             Action::Focus(dir) => self.focus_direction(*dir),
             Action::FocusLast => self.focus_last(),
             Action::FocusOutput(r) => {

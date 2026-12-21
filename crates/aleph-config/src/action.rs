@@ -99,6 +99,9 @@ pub enum Action {
     Close,
     Quit,
     ReloadConfig,
+    /// Turn the screens off until the next input (for an idle daemon), or back on.
+    PowerOffMonitors,
+    PowerOnMonitors,
     /// Focus the nearest window in a direction; at the edge, carry on to the next screen.
     Focus(Direction),
     /// Focus the previously focused window.
@@ -213,6 +216,8 @@ impl FromStr for Action {
             "close" => no_args(Action::Close),
             "quit" => no_args(Action::Quit),
             "reload-config" => no_args(Action::ReloadConfig),
+            "power-off-monitors" => no_args(Action::PowerOffMonitors),
+            "power-on-monitors" => no_args(Action::PowerOnMonitors),
             "focus-last" => no_args(Action::FocusLast),
             "fit" => no_args(Action::Fit),
             "fill" => no_args(Action::Fill),
@@ -298,6 +303,8 @@ impl fmt::Display for Action {
             Action::Close => f.write_str("close"),
             Action::Quit => f.write_str("quit"),
             Action::ReloadConfig => f.write_str("reload-config"),
+            Action::PowerOffMonitors => f.write_str("power-off-monitors"),
+            Action::PowerOnMonitors => f.write_str("power-on-monitors"),
             Action::Focus(d) => write!(f, "focus {}", d.name()),
             Action::FocusLast => f.write_str("focus-last"),
             Action::FocusOutput(o) => write!(f, "focus-output {o}"),

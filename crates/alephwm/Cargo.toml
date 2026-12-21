@@ -18,3 +18,5 @@ smithay.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 x11rb.workspace = true
+smithay-drm-extras.workspace = true
+xcursor.workspace = true

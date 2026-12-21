@@ -119,7 +119,15 @@ impl Spawner {
 
 /// What the compositor inherited but its children must not.
 fn clean_env(cmd: &mut Command) {
-    for var in ["WAYLAND_SOCKET", "NOTIFY_SOCKET", "ALEPHWM_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+    for var in [
+        "WAYLAND_SOCKET",
+        "NOTIFY_SOCKET",
+        "ALEPHWM_SOCKET",
+        "XDG_ACTIVATION_TOKEN",
+        "DESKTOP_STARTUP_ID",
+        // set for the compositor's own GPU only
+        "__EGL_VENDOR_LIBRARY_FILENAMES",
+    ] {
         cmd.env_remove(var);
     }
 }

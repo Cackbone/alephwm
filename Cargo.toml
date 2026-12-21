@@ -9,6 +9,7 @@ rust-version = "1.88"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+xcursor = "0.3"
 x11rb = { version = "0.14", default-features = false }
 aleph-config = { path = "crates/aleph-config" }
 aleph-core = { path = "crates/aleph-core" }
@@ -29,7 +30,21 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 git = "https://github.com/Smithay/smithay.git"
 rev = "ac5991ed2ac4280bf2af99003f21279dc7a9275f"
 default-features = false
-features = ["backend_winit", "renderer_gl", "wayland_frontend", "desktop"]
+features = [
+    "backend_winit",
+    "backend_drm",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_udev",
+    "backend_session_libseat",
+    "renderer_gl",
+    "wayland_frontend",
+    "desktop",
+]
+
+[workspace.dependencies.smithay-drm-extras]
+git = "https://github.com/Smithay/smithay.git"
+rev = "ac5991ed2ac4280bf2af99003f21279dc7a9275f"
 
 [profile.release]
 debug = "line-tables-only"

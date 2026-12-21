@@ -23,6 +23,7 @@ use crate::state::{Aleph, Screen};
 pub enum Backend {
     Nested(Box<Nested>),
     Headless(Box<crate::headless::Headless>),
+    Udev(Box<crate::udev::Udev>),
 }
 
 /// A screen to create: its name, where it is drawn at full size and where it sits in the
@@ -83,13 +84,14 @@ impl Backend {
         match self {
             Backend::Nested(n) => n.graphics.renderer(),
             Backend::Headless(h) => &mut h.renderer,
+            Backend::Udev(u) => &mut u.renderer,
         }
     }
 
     pub fn request_redraw(&self) {
         match self {
             Backend::Nested(n) => n.graphics.window().request_redraw(),
-            Backend::Headless(_) => {}
+            Backend::Headless(_) | Backend::Udev(_) => {}
         }
     }
 
@@ -101,7 +103,7 @@ impl Backend {
                 let y = origin.y as f64 + at.y * scale;
                 let _ = n.graphics.window().set_cursor_position(PhysicalPosition::new(x, y).into());
             }
-            Backend::Headless(_) => {}
+            Backend::Headless(_) | Backend::Udev(_) => {}
         }
     }
 
@@ -126,7 +128,8 @@ impl Backend {
                 }
                 n.host_cursor = Some(want);
             }
-            Backend::Headless(_) => {}
+            // on real screens the pointer is drawn with the frame
+            Backend::Headless(_) | Backend::Udev(_) => {}
         }
     }
 }
@@ -219,11 +222,19 @@ impl Aleph {
 
     /// Frame callbacks for what was just shown.
     pub fn send_frames(&mut self) {
+        let shown: Vec<_> = self.screens.iter().filter(|s| s.plugged()).map(|s| (s.id, s.output.clone())).collect();
+        for (id, output) in shown {
+            self.send_frames_on(id, &output);
+        }
+    }
+
+    /// Frame callbacks for what one screen just showed.
+    pub fn send_frames_on(&mut self, id: aleph_core::OutputId, output: &Output) {
         let time = self.start.elapsed();
         let throttle = Some(Duration::from_secs(1));
-        for screen in self.screens.iter().filter(|s| s.plugged()) {
-            let output = screen.output.clone();
-            for v in self.world.visible_windows(screen.id) {
+        {
+            let output = output.clone();
+            for v in self.world.visible_windows(id) {
                 if let Some(win) = self.win(v.window) {
                     win.window.send_frame(&output, time, throttle, |_, _| Some(output.clone()));
                 }

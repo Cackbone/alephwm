@@ -112,6 +112,12 @@ impl Aleph {
             }
             let raw = handle.raw_syms().first().map(|k| k.raw());
             let modified = handle.modified_sym().raw();
+            // Ctrl+Alt+F1…F12, on real screens
+            let vt = xkb::keysyms::KEY_XF86Switch_VT_1..=xkb::keysyms::KEY_XF86Switch_VT_12;
+            if vt.contains(&modified) && data.change_vt((modified - vt.start() + 1) as i32) {
+                data.input.suppressed_keys.insert(keycode.raw());
+                return FilterResult::Intercept(None);
+            }
             let mods = mods_of(mods);
             match data.world.key_pressed(mods, raw, modified, false, false) {
                 Some(repeats) => {

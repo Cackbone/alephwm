@@ -21,6 +21,7 @@ render_elements! {
     Surface = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     Solid = CropRenderElement<SolidColorRenderElement>,
     Grid = PixelShaderElement,
+    Cursor = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement<GlesRenderer>,
 }
 
 /// The empty canvas.

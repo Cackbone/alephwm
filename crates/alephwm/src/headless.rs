@@ -97,6 +97,7 @@ impl Aleph {
         let size = match &self.backend {
             Backend::Headless(h) => h.size,
             Backend::Nested(n) => n.size,
+            Backend::Udev(_) => return Err("on real screens, use a screenshot tool (grim)".into()),
         };
         let scene =
             SceneRef { world: &self.world, windows: &self.windows, screens: &self.screens, cursor: &self.cursor };

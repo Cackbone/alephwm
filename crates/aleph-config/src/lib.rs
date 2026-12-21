@@ -426,11 +426,14 @@ pub struct Nested {
     /// Screens shown side by side in the window.
     #[serde(rename = "output")]
     pub outputs: Vec<NestedOutput>,
+    /// Open the window fullscreen on this screen of the host session (its connector name,
+    /// e.g. `HDMI-A-1`); otherwise it opens as an ordinary window.
+    pub host_output: Option<String>,
 }
 
 impl Default for Nested {
     fn default() -> Nested {
-        Nested { mod_key: ModKey::Alt, outputs: Vec::new() }
+        Nested { mod_key: ModKey::Alt, outputs: Vec::new(), host_output: None }
     }
 }
 

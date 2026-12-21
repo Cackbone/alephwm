@@ -25,7 +25,8 @@ pub enum Backend {
     Headless(Box<crate::headless::Headless>),
 }
 
-/// A screen to create: its name, where it is drawn and where it sits in the layout.
+/// A screen to create: its name, where it is drawn at full size and where it sits in the
+/// layout.
 pub struct Placed {
     pub name: String,
     pub region: Rectangle<i32, Physical>,
@@ -33,15 +34,24 @@ pub struct Placed {
     pub scale: f64,
 }
 
-/// The nested screens of the configuration side by side, tops aligned; and the size of
-/// the frame holding them all.
-pub fn place_screens(config: &Config) -> (Vec<Placed>, Size<i32, Physical>) {
-    let mut specs: Vec<(String, f64, f64, f64)> =
-        config.nested.outputs.iter().map(|o| (o.name.clone(), o.size[0] as f64, o.size[1] as f64, o.scale)).collect();
+/// Space between screens drawn side by side, in frame pixels.
+const GAP: i32 = 16;
+
+/// The nested screens of the configuration side by side, tops aligned, a gap apart; and
+/// the size of the frame holding them all at full size. `density` multiplies every
+/// screen's scale: the host's scale for the window, so apps draw at the pixel density the
+/// window is shown at.
+pub fn place_screens(config: &Config, density: f64) -> (Vec<Placed>, Size<i32, Physical>) {
+    let mut specs: Vec<(String, f64, f64, f64)> = config
+        .nested
+        .outputs
+        .iter()
+        .map(|o| (o.name.clone(), o.size[0] as f64, o.size[1] as f64, o.scale * density))
+        .collect();
     if specs.is_empty() {
-        specs.push(("nested-1".into(), 1280.0, 800.0, 1.0));
+        specs.push(("nested-1".into(), 1280.0, 800.0, density));
     }
-    let mut placed = Vec::new();
+    let mut placed: Vec<Placed> = Vec::new();
     let (mut x, mut lx, mut height) = (0, 0.0, 0);
     for (name, w, h, scale) in specs {
         let pw = (w * scale).round() as i32;
@@ -52,11 +62,11 @@ pub fn place_screens(config: &Config) -> (Vec<Placed>, Size<i32, Physical>) {
             layout: aleph_core::Rect::new(lx, 0.0, w, h),
             scale,
         });
-        x += pw;
+        x += pw + GAP;
         lx += w;
         height = height.max(ph);
     }
-    (placed, (x, height).into())
+    (placed, (x - GAP, height).into())
 }
 
 pub struct Nested {
@@ -126,6 +136,7 @@ impl Aleph {
     pub fn init_buffers(&mut self) {
         let formats = self.backend.renderer().shm_formats().collect::<Vec<_>>();
         self.shm_state.update_formats(formats);
+        self.grid_program = crate::render::compile_grid(self.backend.renderer());
         let renderer = self.backend.renderer();
         let formats = renderer.dmabuf_formats();
         // telling clients which GPU renders lets them (Xwayland included) use it too
@@ -175,13 +186,35 @@ impl Aleph {
                 identity,
                 output,
                 global: Some(global),
+                natural: p.region,
                 region: p.region,
                 scale: p.scale,
+                draw: p.scale,
                 layout: p.layout,
                 background: SolidColorBuffer::default(),
+                grid: None,
             });
         }
         self.apply_effects();
+    }
+
+    /// Fits the screens into a frame of this size: shrunk together when it is smaller than
+    /// they are (never enlarged), and centred.
+    pub fn fit_screens(&mut self, frame: Size<i32, Physical>) {
+        let w = self.screens.iter().map(|s| s.natural.loc.x + s.natural.size.w).max().unwrap_or(1).max(1) as f64;
+        let h = self.screens.iter().map(|s| s.natural.loc.y + s.natural.size.h).max().unwrap_or(1).max(1) as f64;
+        let f = (frame.w as f64 / w).min(frame.h as f64 / h).clamp(0.05, 1.0);
+        let (ox, oy) = ((frame.w as f64 - w * f) / 2.0, (frame.h as f64 - h * f) / 2.0);
+        for s in &mut self.screens {
+            let n = s.natural;
+            let x0 = (ox + n.loc.x as f64 * f).round() as i32;
+            let y0 = (oy + n.loc.y as f64 * f).round() as i32;
+            let x1 = (ox + (n.loc.x + n.size.w) as f64 * f).round() as i32;
+            let y1 = (oy + (n.loc.y + n.size.h) as f64 * f).round() as i32;
+            s.region = Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into());
+            s.draw = s.scale * f;
+        }
+        self.redraw = true;
     }
 
     /// Frame callbacks for what was just shown.

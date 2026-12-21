@@ -7,14 +7,16 @@ use aleph_config::Config;
 use smithay::backend::input::{AbsolutePositionEvent, Event, InputEvent};
 use smithay::backend::renderer::damage::OutputDamageTracker;
 use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::backend::winit::{self, WinitEvent, WinitInput};
+use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend, WinitInput};
 use smithay::reexports::calloop::{
     self, EventIterator, EventLoop, EventSource, Poll, PostAction, Readiness, Token, TokenFactory,
 };
 use smithay::reexports::wayland_server::Display;
-use smithay::reexports::winit::dpi::PhysicalSize;
+use smithay::reexports::winit::dpi::LogicalSize;
+use smithay::reexports::winit::monitor::Fullscreen;
+use smithay::reexports::winit::platform::wayland::WindowAttributesWayland;
 use smithay::reexports::winit::window::WindowAttributes;
-use smithay::utils::{Physical, Point, Transform};
+use smithay::utils::{Physical, Point, Size, Transform};
 
 use crate::backend::{Backend, Nested, place_screens};
 use crate::render::SceneRef;
@@ -23,20 +25,32 @@ use crate::state::{Aleph, Screen};
 pub fn run(config: Arc<Config>, config_path: PathBuf) -> anyhow::Result<()> {
     let mut event_loop: EventLoop<'static, Aleph> = EventLoop::try_new()?;
     let display: Display<Aleph> = Display::new()?;
-    let (placed, total) = place_screens(&config);
+    // the window's size in the host's logical pixels: the screens' logical sizes
+    let (_, logical) = place_screens(&config, 1.0);
 
     let attrs = WindowAttributes::default()
         .with_title("AlephWM")
-        .with_surface_size(PhysicalSize::new(total.w as u32, total.h as u32));
+        .with_surface_size(LogicalSize::new(logical.w as u32, logical.h as u32))
+        .with_platform_attributes(Box::new(WindowAttributesWayland::default().with_name("alephwm", "alephwm")));
     let (graphics, winit_loop) =
         winit::init_from_attributes::<GlesRenderer>(attrs).map_err(|e| anyhow::anyhow!("can't open a window: {e}"))?;
-    let damage = OutputDamageTracker::new(total, 1.0, Transform::Flipped180);
-    let backend = Backend::Nested(Box::new(Nested { graphics, damage, size: total, host_cursor: None }));
+    fit_host(&graphics, logical);
+    if let Some(name) = &config.nested.host_output {
+        fullscreen_on(&graphics, name);
+    }
+    // the host shows the window at its own scale (which may not be the scale of the screen
+    // it ends up on): drawing at that density keeps apps sharp
+    let density = graphics.scale_factor();
+    let (placed, _) = place_screens(&config, density);
+    let size = graphics.window_size();
+    let damage = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
+    let backend = Backend::Nested(Box::new(Nested { graphics, damage, size, host_cursor: None }));
 
     let mut state =
         Aleph::new(display, event_loop.handle(), event_loop.get_signal(), config, config_path, true, backend)?;
     state.init_buffers();
     state.add_screens(placed);
+    state.fit_screens(size);
     state.apply_effects();
 
     event_loop
@@ -54,6 +68,43 @@ pub fn run(config: Arc<Config>, config_path: PathBuf) -> anyhow::Result<()> {
     event_loop.run(None, &mut state, |state| state.idle())?;
     state.stop_session();
     Ok(())
+}
+
+/// Shrinks the window, keeping its shape, if it wouldn't fit on the smallest of the host's
+/// screens: the window can land on any of them. Sizes are the host's logical pixels.
+fn fit_host(graphics: &WinitGraphicsBackend<GlesRenderer>, want: Size<i32, Physical>) {
+    let window = graphics.window();
+    let screens: Vec<(f64, f64)> = window
+        .available_monitors()
+        .filter_map(|m| {
+            let size = m.current_video_mode()?.size();
+            let scale = m.scale_factor().max(0.1);
+            Some((size.width as f64 / scale, size.height as f64 / scale))
+        })
+        .collect();
+    let w = screens.iter().map(|s| s.0).fold(f64::INFINITY, f64::min);
+    let h = screens.iter().map(|s| s.1).fold(f64::INFINITY, f64::min);
+    if screens.is_empty() {
+        return;
+    }
+    let f = (0.9 * w / want.w as f64).min(0.8 * h / want.h as f64);
+    if f < 1.0 {
+        let size = LogicalSize::new((want.w as f64 * f) as u32, (want.h as f64 * f) as u32);
+        let _ = window.request_surface_size(size.into());
+    }
+}
+
+/// Asks the host to show the window fullscreen on one of its screens.
+fn fullscreen_on(graphics: &WinitGraphicsBackend<GlesRenderer>, name: &str) {
+    let window = graphics.window();
+    let monitors: Vec<_> = window.available_monitors().collect();
+    match monitors.iter().find(|m| m.name().as_deref() == Some(name)) {
+        Some(m) => window.set_fullscreen(Some(Fullscreen::Borderless(Some(m.clone())))),
+        None => {
+            let names: Vec<String> = monitors.iter().filter_map(|m| m.name().map(|n| n.into_owned())).collect();
+            tracing::warn!("no host screen named {name} (there are: {}); opening as a window", names.join(", "));
+        }
+    }
 }
 
 impl Aleph {
@@ -86,12 +137,21 @@ impl Aleph {
             d(a).total_cmp(&d(b))
         })?;
         let r = screen.region.to_f64();
-        let x = (p.x.clamp(r.loc.x, r.loc.x + r.size.w - 1.0) - r.loc.x) / screen.scale;
-        let y = (p.y.clamp(r.loc.y, r.loc.y + r.size.h - 1.0) - r.loc.y) / screen.scale;
+        let x = (p.x.clamp(r.loc.x, r.loc.x + r.size.w - 1.0) - r.loc.x) / screen.draw;
+        let y = (p.y.clamp(r.loc.y, r.loc.y + r.size.h - 1.0) - r.loc.y) / screen.draw;
         Some((screen.id, aleph_core::Point::new(x, y)))
     }
 
     fn nested_render(&mut self) {
+        // the host may have resized the window
+        if let Backend::Nested(n) = &mut self.backend {
+            let size = n.graphics.window_size();
+            if size != n.size {
+                n.size = size;
+                n.damage = OutputDamageTracker::new(size, 1.0, Transform::Flipped180);
+                self.fit_screens(size);
+            }
+        }
         self.world.advance(self.start.elapsed());
         self.apply_effects();
         self.prepare_frame();
@@ -100,14 +160,16 @@ impl Aleph {
         let scene =
             SceneRef { world: &self.world, windows: &self.windows, screens: &self.screens, cursor: &self.cursor };
         let Backend::Nested(n) = &mut self.backend else { return };
-        let age = n.graphics.buffer_age().unwrap_or(0);
+        // Each frame is drawn whole: the window's buffer age can only be asked while it is
+        // the current target, which uploading apps' buffers in between frames undoes.
+        let age = 0;
         let rendered = match n.graphics.bind() {
             Ok((renderer, mut framebuffer)) => {
                 let mut elements = Vec::new();
                 for i in 0..scene.screens.len() {
                     elements.extend(scene.elements(renderer, i));
                 }
-                match n.damage.render_output(renderer, &mut framebuffer, age, &elements, [0.0, 0.0, 0.0, 1.0]) {
+                match n.damage.render_output(renderer, &mut framebuffer, age, &elements, crate::render::BACKDROP) {
                     Ok(r) => Some(r.damage.cloned()),
                     Err(e) => {
                         tracing::warn!("render: {e:?}");

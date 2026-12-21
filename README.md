@@ -27,9 +27,11 @@ cargo build --release
 ./target/release/alephwm                     # run in a window of the current session
 ```
 
-In a window, the screens listed under `[[nested.output]]` are shown side by side, and the
-main modifier is `nested.mod_key` (Alt by default), since the host session keeps Super.
-Programs started from AlephWM's bindings open inside it.
+In a window, the screens listed under `[[nested.output]]` are shown side by side, shrunk
+together when the window is smaller than they are. `nested.host_output` opens the window
+fullscreen on one of the host's screens instead. The main modifier is `nested.mod_key`
+(Alt by default), since the host session keeps Super. Programs started from AlephWM's
+bindings open inside it.
 
 `alephwm --backend headless` runs with no display at all, for scripted tests.
 

@@ -8,6 +8,8 @@ use std::time::Instant;
 use aleph_config::Config;
 use aleph_core::{OutputId, OutputIdentity, Rect, WindowId, World};
 use smithay::backend::renderer::element::solid::SolidColorBuffer;
+use smithay::backend::renderer::gles::GlesPixelProgram;
+use smithay::backend::renderer::gles::element::PixelShaderElement;
 use smithay::desktop::{LayerSurface, PopupManager, Window, WindowSurfaceType, layer_map_for_output};
 use smithay::input::keyboard::XkbConfig;
 use smithay::input::pointer::CursorImageStatus;
@@ -64,12 +66,20 @@ pub struct Screen {
     pub output: Output,
     /// The wl_output global; `None` while unplugged.
     pub global: Option<GlobalId>,
-    /// Where the screen is drawn in the backend's frame, in physical pixels.
+    /// Where the screen sits in the backend's frame at full size, in physical pixels.
+    pub natural: Rectangle<i32, Physical>,
+    /// Where it is drawn right now: `natural`, shrunk with the others when the frame is
+    /// smaller than them all (a window).
     pub region: Rectangle<i32, Physical>,
+    /// The output's scale, as clients see it.
     pub scale: f64,
+    /// Frame pixels per logical unit as drawn: `scale`, shrunk with `region`.
+    pub draw: f64,
     /// Position and logical size in the layout.
     pub layout: Rect,
     pub background: SolidColorBuffer,
+    /// The canvas's dot grid, and what it was drawn for.
+    pub grid: Option<(PixelShaderElement, [f32; 4])>,
 }
 
 impl Screen {
@@ -116,6 +126,8 @@ pub struct Aleph {
     pub layer_focus: Option<WlSurface>,
     pub cursor: CursorImageStatus,
     pub redraw: bool,
+    /// The shader drawing the canvas's dot grid, once compiled.
+    pub grid_program: Option<GlesPixelProgram>,
     pub drag: Option<Drag>,
     pub input: InputState,
     pub spawner: Spawner,
@@ -234,6 +246,7 @@ impl Aleph {
             layer_focus: None,
             cursor: CursorImageStatus::default_named(),
             redraw: true,
+            grid_program: None,
             drag: None,
             input: InputState::default(),
             spawner: Spawner::default(),

@@ -195,7 +195,7 @@ impl Aleph {
         let time = smithay::backend::input::InputTime::now();
         pointer.motion(self, under, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
-        let place = self.screen(output).map(|s| (s.region.loc, s.scale));
+        let place = self.screen(output).map(|s| (s.region.loc, s.draw));
         if let Some((origin, scale)) = place {
             self.backend.warp_host_cursor(origin, scale, at);
         }

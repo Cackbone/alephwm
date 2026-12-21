@@ -32,7 +32,7 @@ const FRAME: Duration = Duration::from_millis(16);
 pub fn run(config: Arc<Config>, config_path: PathBuf) -> anyhow::Result<()> {
     let mut event_loop: EventLoop<'static, Aleph> = EventLoop::try_new()?;
     let display: Display<Aleph> = Display::new()?;
-    let (placed, total) = place_screens(&config);
+    let (placed, total) = place_screens(&config, 1.0);
 
     let device = EGLDevice::enumerate()?
         .find(|d| d.render_device_path().is_ok_and(|p| p.to_string_lossy().contains("renderD")))
@@ -82,7 +82,7 @@ impl Aleph {
             for i in 0..scene.screens.len() {
                 elements.extend(scene.elements(&mut h.renderer, i));
             }
-            if let Err(e) = h.damage.render_output(&mut h.renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0]) {
+            if let Err(e) = h.damage.render_output(&mut h.renderer, &mut fb, 0, &elements, crate::render::BACKDROP) {
                 tracing::warn!("render: {e:?}");
             }
         }
@@ -112,7 +112,7 @@ impl Aleph {
             }
             let mut damage = OutputDamageTracker::new(size, 1.0, Transform::Normal);
             damage
-                .render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0])
+                .render_output(renderer, &mut fb, 0, &elements, crate::render::BACKDROP)
                 .map_err(|e| format!("{e:?}"))?;
             let mapping = renderer
                 .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Abgr8888)

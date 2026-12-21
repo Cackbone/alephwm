@@ -11,19 +11,22 @@ layout = "fr"
 
 [nested]
 mod_key = "alt"
+# fullscreen on the HDMI screen, out of the way of the laptop's
+host_output = "HDMI-A-2"
 
-# three screens side by side, shrunk to fit in a window
+# three screens side by side, sized to fill a 1920-pixel-wide screen at full size
+# (smaller windows shrink them all)
 [[nested.output]]
 name = "DP-1"
-size = [960, 540]
+size = [768, 432]
 
 [[nested.output]]
 name = "HDMI-A-2"
-size = [720, 405]
+size = [560, 315]
 
 [[nested.output]]
 name = "eDP-1"
-size = [640, 360]
+size = [448, 280]
 scale = 1.25
 
 [bindings]

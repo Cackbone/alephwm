@@ -5,10 +5,11 @@ use smithay::backend::renderer::element::solid::{SolidColorBuffer, SolidColorRen
 use smithay::backend::renderer::element::surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree};
 use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
 use smithay::backend::renderer::element::{AsRenderElements, Kind, render_elements};
-use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::gles::element::PixelShaderElement;
+use smithay::backend::renderer::gles::{GlesPixelProgram, GlesRenderer, Uniform, UniformName, UniformType};
 use smithay::desktop::layer_map_for_output;
 use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
-use smithay::utils::{Physical, Point, Scale};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -19,10 +20,61 @@ render_elements! {
     pub ScreenElement<=GlesRenderer>;
     Surface = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     Solid = CropRenderElement<SolidColorRenderElement>,
+    Grid = PixelShaderElement,
 }
 
+/// The empty canvas.
 const CANVAS: [f32; 4] = [0.09, 0.09, 0.11, 1.0];
-const UNPLUGGED: [f32; 4] = [0.03, 0.03, 0.03, 1.0];
+/// A screen that is unplugged.
+const UNPLUGGED: [f32; 4] = [0.13, 0.13, 0.15, 1.0];
+/// The frame around and between screens (a window holding several).
+pub const BACKDROP: [f32; 4] = [0.22, 0.22, 0.25, 1.0];
+/// Canvas units between the grid's dots at the closest; further apart when zoomed out.
+const GRID_SPACING: f64 = 40.0;
+
+/// Dots on the canvas, moving with it, so panning and zooming show on an empty desktop.
+const GRID_SHADER: &str = r#"
+precision highp float;
+varying vec2 v_coords;
+uniform vec2 size;
+uniform float alpha;
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+// canvas point at the area's top-left, modulo `spacing`
+uniform vec2 origin;
+// canvas units per pixel
+uniform float step;
+// canvas units between dots
+uniform float spacing;
+
+void main() {
+    vec2 canvas = origin + v_coords * size * step;
+    vec2 cell = canvas / spacing;
+    vec2 off = (cell - floor(cell + 0.5)) * spacing / step;
+    float dot = 1.0 - smoothstep(0.9, 1.7, length(off));
+    vec3 color = mix(vec3(0.09, 0.09, 0.11), vec3(0.27, 0.27, 0.32), dot);
+    vec4 c = vec4(color, 1.0) * alpha;
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        c = vec4(0.0, 0.2, 0.0, 0.2) + c * 0.8;
+#endif
+    gl_FragColor = c;
+}
+"#;
+
+/// The grid's shader; `None` (a plain canvas) if it doesn't compile.
+pub fn compile_grid(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
+    let uniforms = [
+        UniformName::new("origin", UniformType::_2f),
+        UniformName::new("step", UniformType::_1f),
+        UniformName::new("spacing", UniformType::_1f),
+    ];
+    renderer
+        .compile_custom_pixel_shader(GRID_SHADER, &uniforms)
+        .inspect_err(|e| tracing::warn!("canvas grid shader: {e}"))
+        .ok()
+}
 
 type Surf = WaylandSurfaceRenderElement<GlesRenderer>;
 
@@ -35,7 +87,45 @@ impl Aleph {
             let screen = &mut self.screens[i];
             let color = if screen.plugged() { CANVAS } else { UNPLUGGED };
             screen.background.update(screen.region.size.to_logical(1), color);
-            let (id, s) = (screen.id, screen.scale);
+            let (id, s) = (screen.id, screen.draw);
+            if let (Some(program), Some(vp)) = (&self.grid_program, self.world.viewport(id)) {
+                let step = 1.0 / (s * vp.view.zoom);
+                let mut spacing = GRID_SPACING;
+                while spacing / step < 14.0 {
+                    spacing *= 4.0;
+                }
+                let origin = vp.to_canvas(aleph_core::Point::new(0.0, 0.0));
+                let key = [
+                    origin.x.rem_euclid(spacing) as f32,
+                    origin.y.rem_euclid(spacing) as f32,
+                    step as f32,
+                    spacing as f32,
+                ];
+                let r = screen.region;
+                let area = Rectangle::<i32, Logical>::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into());
+                let opaque = Some(vec![Rectangle::from_size(area.size)]);
+                let uniforms = || {
+                    vec![
+                        Uniform::new("origin", (key[0], key[1])),
+                        Uniform::new("step", key[2]),
+                        Uniform::new("spacing", key[3]),
+                    ]
+                };
+                match &mut screen.grid {
+                    Some((e, last)) => {
+                        e.resize(area, opaque);
+                        if *last != key {
+                            e.update_uniforms(uniforms());
+                            *last = key;
+                        }
+                    }
+                    None => {
+                        let e =
+                            PixelShaderElement::new(program.clone(), area, opaque, 1.0, uniforms(), Kind::Unspecified);
+                        screen.grid = Some((e, key));
+                    }
+                }
+            }
             for v in self.world.visible_windows(id) {
                 let Some(w) = self.world.window(v.window) else { continue };
                 let bw = w.props.border_width.unwrap_or(deco.border_width);
@@ -81,7 +171,7 @@ impl SceneRef<'_> {
     pub fn elements(&self, renderer: &mut GlesRenderer, index: usize) -> Vec<ScreenElement> {
         let screen = &self.screens[index];
         let region = screen.region;
-        let s = screen.scale;
+        let s = screen.draw;
         let mut out: Vec<ScreenElement> = Vec::new();
         let crop_solid = |e: SolidColorRenderElement, out: &mut Vec<ScreenElement>| {
             if let Some(e) = CropRenderElement::from_element(e, Scale::from(1.0), region) {
@@ -163,6 +253,9 @@ impl SceneRef<'_> {
         }
         layers(Layer::Bottom, renderer, &mut out);
         layers(Layer::Background, renderer, &mut out);
+        if let Some((grid, _)) = &screen.grid {
+            out.push(ScreenElement::Grid(grid.clone()));
+        }
         crop_solid(solid(&screen.background, region.loc), &mut out);
         out
     }

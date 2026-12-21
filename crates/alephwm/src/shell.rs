@@ -85,6 +85,7 @@ impl Aleph {
         } else if win.mapped
             && let Some(w) = self.world.window(id)
             && ((w.rect.w - size.w).abs() > 0.5 || (w.rect.h - size.h).abs() > 0.5)
+            && !(w.shrinking_on_open && resize_on_the_way(surface))
         {
             self.world.window_resized(id, size);
             self.apply_effects();
@@ -254,4 +255,17 @@ impl Aleph {
             }
         }
     }
+}
+
+/// Whether the client still has a configure with a size to acknowledge: until then its
+/// frames are at the size it had. A window asked to shrink as it opens keeps the size it
+/// was asked for meanwhile, so windows opening just after are placed around that one.
+fn resize_on_the_way(surface: &WlSurface) -> bool {
+    smithay::wayland::compositor::with_states(surface, |states| {
+        states
+            .data_map
+            .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+            .and_then(|d| d.lock().ok().map(|d| d.pending_configures().iter().any(|c| c.state.size.is_some())))
+            .unwrap_or(false)
+    })
 }

@@ -37,6 +37,7 @@ impl World {
                 max_size: new.max_size,
                 parent: new.parent,
                 pending_position: None,
+                shrinking_on_open: false,
                 anchor: None,
             },
         );
@@ -110,6 +111,7 @@ impl World {
             let fit = self.clamp_size(&self.windows[&id], fit);
             if (fit.w - size.w).abs() > 0.5 || (fit.h - size.h).abs() > 0.5 {
                 size = fit;
+                self.windows.get_mut(&id).expect("checked above").shrinking_on_open = true;
                 self.effects.push(Effect::Configure { window: id, size: Some(fit), fullscreen: false });
             }
         }
@@ -242,6 +244,7 @@ impl World {
     /// The app drew at a new size.
     pub fn window_resized(&mut self, id: WindowId, size: Size) {
         let Some(w) = self.windows.get_mut(&id) else { return };
+        w.shrinking_on_open = false;
         if w.rect.size() == size {
             w.anchor = None;
             return;

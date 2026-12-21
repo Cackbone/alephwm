@@ -235,6 +235,9 @@ pub struct Window {
     pub parent: Option<WindowId>,
     /// A move asked before the window mapped, applied when it does.
     pub(crate) pending_position: Option<Point>,
+    /// It opened bigger than the screen and was asked to shrink; frames still at the old
+    /// size until it answers don't count.
+    pub shrinking_on_open: bool,
     /// A resize in progress: this point of the window stays where it is.
     pub(crate) anchor: Option<(Anchor, Point)>,
 }

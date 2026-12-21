@@ -175,6 +175,8 @@ impl Aleph {
             let over = under.as_ref().and_then(|u| u.window);
             self.world.pointer_motion_over(output, at, over);
             self.apply_effects();
+        } else {
+            self.world.pointer_dragged(output, at);
         }
         let focus = under.map(|u| (u.surface, u.origin));
         pointer.motion(self, focus, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time });

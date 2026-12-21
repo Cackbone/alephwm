@@ -273,6 +273,13 @@ impl World {
         }
     }
 
+    /// The pointer moved while something holds it (a selection drag in an app, a pan, a
+    /// window being moved): it is drawn there and later moves start from there, but focus
+    /// stays where it is.
+    pub fn pointer_dragged(&mut self, output: OutputId, at: Point) {
+        self.pointer = Some((output, at));
+    }
+
     /// A button was pressed over a point of `output` and no binding took it.
     pub fn pointer_click(&mut self, output: OutputId, at: Point) {
         let over = self.window_at(output, at);

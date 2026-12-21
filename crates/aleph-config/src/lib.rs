@@ -210,7 +210,7 @@ impl Default for Focus {
             follows_mouse: true,
             warp_cursor: true,
             view: FocusView::Center,
-            on_close: OnClose::Nearest,
+            on_close: OnClose::Previous,
             on_activation: OnActivation::Urgent,
             alt_tab: Scope::All,
             raise_on_hover: false,

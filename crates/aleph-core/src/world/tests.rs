@@ -113,16 +113,31 @@ fn focus_carries_on_to_the_next_screen_at_the_edge() {
 }
 
 #[test]
-fn closing_focuses_the_nearest_window_on_the_same_screen() {
+fn closing_focuses_the_previous_window_by_default() {
     let mut d = Desk::new("");
-    let a = d.open_on(d.dp, "a", Rect::new(800.0, 0.0, 400.0, 400.0));
-    let b = d.open_on(d.dp, "b", Rect::new(-1200.0, 0.0, 400.0, 400.0));
-    // closer in the layout, but on another screen
-    let _c = d.open_on(d.hdmi, "c", Rect::new(-900.0, 0.0, 300.0, 300.0));
+    let a = d.open_on(d.dp, "a", Rect::new(0.0, 0.0, 400.0, 400.0));
+    let far = d.open_on(d.dp, "far", Rect::new(3000.0, 0.0, 400.0, 400.0));
+    let near = d.open_on(d.dp, "near", Rect::new(500.0, 0.0, 400.0, 400.0));
+    d.w.focus_window(far).unwrap();
     d.w.focus_window(a).unwrap();
     d.w.window_closed(a);
     d.check();
-    assert_eq!(d.w.focused(), Some(b));
+    assert_eq!(d.w.focused(), Some(far), "the last focused, not the nearest ({near:?})");
+}
+
+#[test]
+fn closing_focuses_the_nearest_window_on_the_same_screen() {
+    let mut d = Desk::new("[focus]\non_close = \"nearest\"");
+    let a = d.open_on(d.dp, "a", Rect::new(800.0, 0.0, 400.0, 400.0));
+    let near = d.open_on(d.dp, "near", Rect::new(1300.0, 0.0, 400.0, 400.0));
+    let b = d.open_on(d.dp, "b", Rect::new(-1200.0, 0.0, 400.0, 400.0));
+    // closer in the layout, but on another screen
+    let _c = d.open_on(d.hdmi, "c", Rect::new(-900.0, 0.0, 300.0, 300.0));
+    d.w.focus_window(b).unwrap();
+    d.w.focus_window(a).unwrap();
+    d.w.window_closed(a);
+    d.check();
+    assert_eq!(d.w.focused(), Some(near), "the nearest, not the last focused ({b:?})");
     assert_eq!(d.w.active_output(), Some(d.dp));
 }
 

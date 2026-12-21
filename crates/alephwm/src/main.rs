@@ -3,6 +3,7 @@
 mod backend;
 mod handlers;
 mod headless;
+mod idle;
 mod input;
 mod ipc;
 mod lock;

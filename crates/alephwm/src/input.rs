@@ -97,6 +97,7 @@ impl Aleph {
     }
 
     fn key(&mut self, keycode: Keycode, state: KeyState, time: InputTime) {
+        self.activity();
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         if state == KeyState::Released && self.input.repeat.as_ref().is_some_and(|r| r.keycode == keycode.raw()) {
             self.stop_repeat();
@@ -159,6 +160,7 @@ impl Aleph {
 
     /// The pointer moved to a point of a screen (the backend worked out which).
     pub fn pointer_moved_to(&mut self, output: OutputId, at: Point, time: InputTime) {
+        self.activity();
         let Some(location) = self.to_global(output, at) else { return };
         let under = self.surface_under(output, at);
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
@@ -282,6 +284,7 @@ impl Aleph {
     }
 
     fn button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        self.activity();
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().expect("the seat has a pointer");
         tracing::debug!(button, ?state, grabbed = pointer.is_grabbed(), "button event");
@@ -317,6 +320,7 @@ impl Aleph {
 
     /// A touchpad gesture starts: a binding may follow it (pinch to zoom, swipe to pan).
     pub fn gesture_begin(&mut self, input: MouseInput, fingers: u32) {
+        self.activity();
         self.input.gesture = None;
         let wanted = match input {
             MouseInput::Pinch => 2,
@@ -530,6 +534,7 @@ impl Aleph {
     }
 
     fn scroll(&mut self, event: Scroll) {
+        self.activity();
         let Scroll { source, h, v, .. } = event;
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         let mods = mods_of(&keyboard.modifier_state());

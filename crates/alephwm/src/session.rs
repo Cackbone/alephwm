@@ -39,6 +39,7 @@ impl Aleph {
     pub fn idle(&mut self) {
         if std::mem::take(&mut self.frame_prepared) {
             self.lock_after_frame();
+            self.update_idle_inhibit();
         }
         self.world.advance(self.start.elapsed());
         self.apply_effects();

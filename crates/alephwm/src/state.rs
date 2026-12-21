@@ -25,6 +25,8 @@ use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufState};
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
+use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
+use smithay::wayland::idle_notify::IdleNotifierState;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::pointer_constraints::PointerConstraintsState;
@@ -173,6 +175,11 @@ pub struct Aleph {
     pub dmabuf_state: DmabufState,
     pub dmabuf_global: Option<DmabufGlobal>,
     pub session_lock_state: SessionLockManagerState,
+    pub idle_notifier_state: IdleNotifierState<Aleph>,
+    #[allow(dead_code)] // holds its protocol global
+    pub idle_inhibit_state: IdleInhibitManagerState,
+    /// Surfaces holding idle off while shown.
+    pub idle_inhibitors: Vec<WlSurface>,
     pub seat: Seat<Aleph>,
 }
 
@@ -206,6 +213,8 @@ impl Aleph {
         let cursor_shape_state = CursorShapeManagerState::new::<Aleph>(&dh);
         let single_pixel_state = SinglePixelBufferState::new::<Aleph>(&dh);
         let session_lock_state = SessionLockManagerState::new::<Aleph, _>(&dh, |_| true);
+        let idle_notifier_state = IdleNotifierState::new(&dh, handle.clone());
+        let idle_inhibit_state = IdleInhibitManagerState::new::<Aleph>(&dh);
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
@@ -287,6 +296,9 @@ impl Aleph {
             dmabuf_state: DmabufState::new(),
             dmabuf_global: None,
             session_lock_state,
+            idle_notifier_state,
+            idle_inhibit_state,
+            idle_inhibitors: Vec::new(),
             seat,
         })
     }

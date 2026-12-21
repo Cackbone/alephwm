@@ -9,9 +9,8 @@ at the edge.
 
 **Status:** early development, not yet a daily driver. It drives real screens (from a
 text console or as a login session), runs in a window inside another Wayland session for
-trying it out, and headless for tests. Lock screens, idle daemons, screenshots and bar
-modules for desktops and windows work; screen recording through wlr-screencopy and
-animations don't yet.
+trying it out, and headless for tests. Lock screens, idle daemons, screenshots, screen
+recording and bar modules for desktops and windows work; animations don't yet.
 
 ## Layout
 
@@ -34,7 +33,9 @@ In a window, the screens listed under `[[nested.output]]` are shown side by side
 together when the window is smaller than they are. `nested.host_output` opens the window
 fullscreen on one of the host's screens instead. The main modifier is `nested.mod_key`
 (Alt by default), since the host session keeps Super. Programs started from AlephWM's
-bindings open inside it.
+bindings open inside it. The top-level `autostart` doesn't run in a window, since the host
+session already runs its daemons; `nested.autostart` lists what to start there instead
+(a bar, say).
 
 `alephwm --backend headless` runs with no display at all, for scripted tests.
 

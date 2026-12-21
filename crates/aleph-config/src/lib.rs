@@ -443,11 +443,14 @@ pub struct Nested {
     /// Open the window fullscreen on this screen of the host session (its connector name,
     /// e.g. `HDMI-A-1`); otherwise it opens as an ordinary window.
     pub host_output: Option<String>,
+    /// Started with the window, in place of the top-level `autostart`: the host session
+    /// already runs its own daemons (notifications, idle, clipboard…). None by default.
+    pub autostart: Vec<String>,
 }
 
 impl Default for Nested {
     fn default() -> Nested {
-        Nested { mod_key: ModKey::Alt, outputs: Vec::new(), host_output: None }
+        Nested { mod_key: ModKey::Alt, outputs: Vec::new(), host_output: None, autostart: Vec::new() }
     }
 }
 

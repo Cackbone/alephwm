@@ -24,7 +24,9 @@ impl Aleph {
             }
         }
         let env = self.child_env();
-        for command in self.config().autostart.clone() {
+        let config = self.config();
+        let autostart = if self.world.is_nested() { &config.nested.autostart } else { &config.autostart };
+        for command in autostart.clone() {
             self.spawner.spawn(&command, None, &env, &mut self.xdg_activation_state);
         }
     }

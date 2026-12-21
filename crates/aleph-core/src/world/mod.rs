@@ -116,6 +116,11 @@ const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 impl World {
     /// A session with no screen yet. `nested` picks the nested session's main modifier.
+    /// Running in a window of another session, or headless.
+    pub fn is_nested(&self) -> bool {
+        self.nested
+    }
+
     pub fn new(config: Arc<Config>, nested: bool) -> World {
         let mod_key = if nested { config.nested.mod_key } else { config.mod_key };
         World {

@@ -8,4 +8,17 @@ if [ -z "$ALEPHWM_SESSION_WRAPPED" ]; then
     exec "${SHELL:-/bin/sh}" -l -c 'exec "$0" "$@"' "$0" "$@"
 fi
 unset ALEPHWM_SESSION_WRAPPED
+
+# A display manager can start the session before its login screen has let go of the
+# screens: wait until logind reports the session active (at most 5 s), then a moment
+# more for the login screen's display server to close.
+if [ -n "$XDG_SESSION_ID" ] && command -v loginctl >/dev/null 2>&1; then
+    i=0
+    while [ "$i" -lt 50 ] && [ "$(loginctl show-session "$XDG_SESSION_ID" -p Active --value 2>/dev/null)" != yes ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    sleep 1
+fi
+
 exec alephwm --session "$@"

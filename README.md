@@ -47,13 +47,20 @@ Started from a text console (Ctrl+Alt+F3, log in, run `alephwm`), AlephWM drives
 screens itself. Ctrl+Alt+F1…F12 switch to another console and back. Logs also go to
 `~/.local/state/alephwm/alephwm.log` (the previous run's in `alephwm.log.old`).
 
-As a login session, install `resources/alephwm-session` in `/usr/local/bin/` and
-`resources/alephwm.desktop` in `/usr/share/wayland-sessions/`. The wrapper goes through a
-login shell for the usual environment, then runs `alephwm --session`, which also tells
-D-Bus services and systemd user units about the session (`WAYLAND_DISPLAY`,
-`XDG_CURRENT_DESKTOP=alephwm`, …).
-`resources/alephwm-portals.conf` picks the desktop portals (screen sharing through
-xdg-desktop-portal-wlr); install it in `/usr/share/xdg-desktop-portal/`.
+As a login session, listed by the display manager next to the others:
+
+```sh
+cargo install --locked --path crates/alephwm   # alephwm in ~/.cargo/bin
+sudo resources/install.sh                       # the login session entry
+```
+
+`resources/install.sh` installs `alephwm-session` in `/usr/local/bin/`, `alephwm.desktop`
+in `/usr/share/wayland-sessions/` and `alephwm-portals.conf` (screen sharing through
+xdg-desktop-portal-wlr) in `/usr/share/xdg-desktop-portal/`. The wrapper goes through a
+login shell for the usual environment (so `alephwm` must be on that shell's `PATH`),
+waits until the login screen has let go of the screens, then runs `alephwm --session`,
+which also tells D-Bus services and systemd user units about the session
+(`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=alephwm`, …).
 
 Screens are set up from `[[output]]` sections, matched by connector name (`DP-1`,
 `HDMI-A-2`, `eDP-1`, as the kernel names them):
@@ -61,7 +68,7 @@ Screens are set up from `[[output]]` sections, matched by connector name (`DP-1`
 ```toml
 [[output]]
 name = "eDP-1"
-mode = "1920x1200@60"     # default: the screen's preferred mode
+mode = "1920x1080@60"     # default: the screen's preferred mode
 position = [4480, 180]    # default: right of the others
 scale = 1.25
 ```

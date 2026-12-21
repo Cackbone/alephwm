@@ -196,6 +196,9 @@ impl Aleph {
         if let Some(display) = &self.spawner.x_display {
             env.push(("DISPLAY".to_string(), display.clone()));
         }
+        if let Some(path) = path_with_own_dir() {
+            env.push(("PATH".to_string(), path));
+        }
         env
     }
 
@@ -359,4 +362,17 @@ fn command_line(pid: u32) -> Option<String> {
         })
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// `PATH` for programs started here, with this executable's directory at the end when no
+/// `alephwm` is found on it: `alephwm msg` then works in scripts and bindings even when
+/// running from a build directory, and an installed copy still comes first.
+fn path_with_own_dir() -> Option<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).any(|d| d.join("alephwm").is_file()) {
+        return None;
+    }
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let joined = std::env::join_paths(std::env::split_paths(&path).chain([dir])).ok()?;
+    Some(joined.to_string_lossy().into_owned())
 }

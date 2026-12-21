@@ -12,6 +12,7 @@ mod session;
 mod shell;
 mod spawn;
 mod state;
+mod x11;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

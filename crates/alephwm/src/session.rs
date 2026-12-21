@@ -11,6 +11,18 @@ impl Aleph {
         }
         let env = self.child_env();
         self.spawner.start_xwayland(&env);
+        if let Some(display) = self.spawner.x_display.clone() {
+            let (tx, rx) = smithay::reexports::calloop::channel::channel();
+            let source = self.handle.insert_source(rx, |event, _, state: &mut Aleph| {
+                if let smithay::reexports::calloop::channel::Event::Msg((window, pid)) = event {
+                    let launch = state.spawner.launch_for_pid(pid);
+                    state.launch_found(window, launch);
+                }
+            });
+            if source.is_ok() {
+                self.x11_pids = crate::x11::start(display, tx);
+            }
+        }
         let env = self.child_env();
         for command in self.config().autostart.clone() {
             self.spawner.spawn(&command, None, &env, &mut self.xdg_activation_state);

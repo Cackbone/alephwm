@@ -7,6 +7,7 @@ use smithay::backend::renderer::element::solid::SolidColorBuffer;
 use smithay::backend::renderer::utils::with_renderer_surface_state;
 use smithay::desktop::space::SpaceElement;
 use smithay::input::pointer::MotionEvent;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -18,6 +19,24 @@ use smithay::wayland::shell::xdg::{SurfaceCachedState, XdgToplevelSurfaceData};
 use crate::state::{Aleph, Win};
 
 impl Aleph {
+    /// The launch of an X11 window is known (or the wait for it is over): it is shown,
+    /// where that launch was made.
+    pub fn launch_found(&mut self, id: WindowId, launch: Option<aleph_core::LaunchId>) {
+        let Some(win) = self.windows.iter_mut().find(|w| w.id == id && w.awaiting_launch) else { return };
+        win.awaiting_launch = false;
+        if let Some(launch) = launch {
+            self.world.window_launched(id, launch);
+        }
+        let Some(surface) = win.window.toplevel().map(|t| t.wl_surface().clone()) else { return };
+        let has_buffer = with_renderer_surface_state(&surface, |s| s.buffer().is_some()).unwrap_or(false);
+        if !win.mapped && has_buffer {
+            win.mapped = true;
+            let geo = win.window.geometry().size;
+            self.world.window_mapped(id, Size::new(geo.w as f64, geo.h as f64));
+        }
+        self.apply_effects();
+    }
+
     /// A commit on a toplevel's root surface.
     pub fn toplevel_commit(&mut self, surface: &WlSurface) {
         if let Some(i) = self.pending.iter().position(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface)) {
@@ -41,6 +60,8 @@ impl Aleph {
                 .map(|c| c.pid as u32);
             let launch = pid.and_then(|p| self.spawner.launch_for_pid(p));
             let parent = parent.and_then(|p| self.win_by_surface(&p).map(|w| w.id));
+            let from_x11 = launch.is_none() && pid.is_some() && pid == self.spawner.x_pid;
+            let query = from_x11.then(|| (app_id.clone(), title.clone()));
             let id = self.world.window_created(NewWindow {
                 app_id,
                 title,
@@ -50,10 +71,24 @@ impl Aleph {
                 max_size: Size::new(max.w as f64, max.h as f64),
                 parent,
             });
+            if let Some((app_id, title)) = query.clone()
+                && let Some(tx) = &self.x11_pids
+            {
+                let _ = tx.send(crate::x11::Query { window: id, app_id, title });
+                // shown without its launch if the answer is slow
+                let _ = self.handle.insert_source(
+                    Timer::from_duration(std::time::Duration::from_millis(250)),
+                    move |_, _, state: &mut Aleph| {
+                        state.launch_found(id, None);
+                        TimeoutAction::Drop
+                    },
+                );
+            }
             self.windows.push(Win {
                 id,
                 window,
                 mapped: false,
+                awaiting_launch: query.is_some() && self.x11_pids.is_some(),
                 shown_on: None,
                 borders: std::array::from_fn(|_| SolidColorBuffer::default()),
             });
@@ -70,7 +105,7 @@ impl Aleph {
         let has_buffer = with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
         let geo = win.window.geometry().size;
         let size = Size::new(geo.w as f64, geo.h as f64);
-        if !win.mapped && has_buffer {
+        if !win.mapped && has_buffer && !win.awaiting_launch {
             self.windows.iter_mut().find(|w| w.id == id).expect("found above").mapped = true;
             self.world.window_mapped(id, size);
             self.apply_effects();

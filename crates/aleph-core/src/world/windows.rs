@@ -48,6 +48,27 @@ impl World {
         id
     }
 
+    /// The launch of a window was found after it was created (an X11 app, through its
+    /// process id): it opens where that launch was made, if it hasn't opened yet.
+    pub fn window_launched(&mut self, id: WindowId, launch: LaunchId) {
+        let Some(w) = self.windows.get(&id).filter(|w| !w.mapped) else { return };
+        let new = NewWindow {
+            app_id: w.app_id.clone(),
+            title: w.title.clone(),
+            pid: w.pid,
+            launch: Some(launch),
+            min_size: w.min_size,
+            max_size: w.max_size,
+            parent: w.parent,
+        };
+        let props = w.props.clone();
+        let home = self.home_for(&new, &props);
+        self.launches.retain(|p| p.id != launch);
+        if let Some(w) = self.windows.get_mut(&id) {
+            w.home = home;
+        }
+    }
+
     fn home_for(&mut self, new: &NewWindow, props: &WindowProps) -> Home {
         let from_launch = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l).copied());
         let rule_output =

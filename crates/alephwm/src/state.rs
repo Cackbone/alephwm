@@ -93,6 +93,8 @@ pub struct Win {
     pub id: WindowId,
     pub window: Window,
     pub mapped: bool,
+    /// An X11 window whose launch is being looked up: it is shown once that is known.
+    pub awaiting_launch: bool,
     /// The screen it was last shown on, for output enter/leave.
     pub shown_on: Option<Output>,
     pub borders: [SolidColorBuffer; 4],
@@ -131,6 +133,8 @@ pub struct Aleph {
     pub drag: Option<Drag>,
     pub input: InputState,
     pub spawner: Spawner,
+    /// Asks which process X11 windows come from (see `x11`).
+    pub x11_pids: Option<std::sync::mpsc::Sender<crate::x11::Query>>,
     pub ipc: Option<IpcServer>,
 
     pub compositor_state: CompositorState,
@@ -250,6 +254,7 @@ impl Aleph {
             drag: None,
             input: InputState::default(),
             spawner: Spawner::default(),
+            x11_pids: None,
             ipc: None,
             compositor_state,
             xdg_shell_state,

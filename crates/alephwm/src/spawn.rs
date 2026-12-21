@@ -16,6 +16,8 @@ const LAUNCH_MEMORY: Duration = Duration::from_secs(60);
 pub struct Spawner {
     /// The X display xwayland-satellite serves, once started.
     pub x_display: Option<String>,
+    /// Its process: every X11 window comes from it.
+    pub x_pid: Option<u32>,
     children: Vec<Child>,
     launches: HashMap<u32, (LaunchId, Instant)>,
     tokens: HashMap<String, Instant>,
@@ -99,6 +101,7 @@ impl Spawner {
         }
         match cmd.spawn() {
             Ok(child) => {
+                self.x_pid = Some(child.id());
                 self.children.push(child);
                 self.x_display = Some(display);
             }

@@ -9,6 +9,7 @@ rust-version = "1.88"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+x11rb = { version = "0.14", default-features = false }
 aleph-config = { path = "crates/aleph-config" }
 aleph-core = { path = "crates/aleph-core" }
 aleph-ipc = { path = "crates/aleph-ipc" }

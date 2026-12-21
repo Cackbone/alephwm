@@ -71,6 +71,8 @@ pub struct Visible {
     /// The zoom it is drawn at (1 for fullscreen and pinned windows).
     pub zoom: f64,
     pub kind: VisibleKind,
+    /// How opaque it is drawn (below 1 while it opens), on top of its own opacity.
+    pub alpha: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,8 +216,13 @@ impl World {
             }
             self.emit_view_settled(id);
         }
-        self.expire_grace_periods();
         let now = self.now;
+        for w in self.windows.values_mut() {
+            if w.anim.is_some_and(|a| a.progress(now) >= 1.0) {
+                w.anim = None;
+            }
+        }
+        self.expire_grace_periods();
         let before = self.launches.len();
         self.launches.retain(|l| now.saturating_sub(l.at) < LAUNCH_TIMEOUT);
         if self.launches.len() != before {
@@ -225,7 +232,7 @@ impl World {
 
     /// Whether a view is moving (the compositor should keep drawing).
     pub fn is_animating(&self) -> bool {
-        self.desktops.values().any(|d| d.anim.is_some())
+        self.desktops.values().any(|d| d.anim.is_some()) || self.windows.values().any(|w| w.anim.is_some())
     }
 
     /// Effects produced since the last call.
@@ -345,15 +352,21 @@ impl World {
                     rect: Rect::from_origin_size(Point::default(), o.size()),
                     zoom: 1.0,
                     kind: VisibleKind::Fullscreen,
+                    alpha: 1.0,
                 }),
                 None => {
                     for w in &d.stack {
                         if let Some(win) = self.windows.get(w) {
+                            let (rect, alpha) = match win.anim {
+                                Some(a) => a.at(self.now, win.rect),
+                                None => (win.rect, 1.0),
+                            };
                             out.push(Visible {
                                 window: *w,
-                                rect: vp.rect_to_screen(&win.rect),
-                                zoom: vp.view.zoom,
+                                rect: vp.rect_to_screen(&rect),
+                                zoom: vp.view.zoom * rect.w / win.rect.w.max(1.0),
                                 kind: VisibleKind::Canvas,
+                                alpha,
                             });
                         }
                     }
@@ -362,7 +375,7 @@ impl World {
         }
         for w in &o.pinned {
             if let Some(win) = self.windows.get(w) {
-                out.push(Visible { window: *w, rect: win.rect, zoom: 1.0, kind: VisibleKind::Pinned });
+                out.push(Visible { window: *w, rect: win.rect, zoom: 1.0, kind: VisibleKind::Pinned, alpha: 1.0 });
             }
         }
         out

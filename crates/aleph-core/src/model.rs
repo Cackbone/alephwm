@@ -246,6 +246,40 @@ pub struct Window {
     pub(crate) anchor: Option<(Anchor, Point)>,
     /// Its place in a loaded scene.
     pub(crate) scene: Option<SlotRef>,
+    /// Opening or gliding to where it is: drawn somewhere else for a moment.
+    pub(crate) anim: Option<WinAnim>,
+}
+
+/// A window drawn on its way to its place: from `from` (canvas coordinates), fading in
+/// and growing when it opens.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WinAnim {
+    pub from: Point,
+    pub opening: bool,
+    pub start: std::time::Duration,
+    pub duration: std::time::Duration,
+}
+
+impl WinAnim {
+    pub fn progress(&self, now: std::time::Duration) -> f64 {
+        if self.duration.is_zero() {
+            return 1.0;
+        }
+        (now.saturating_sub(self.start).as_secs_f64() / self.duration.as_secs_f64()).clamp(0.0, 1.0)
+    }
+
+    /// Where the window is drawn at `now` (canvas coordinates), and how opaque.
+    pub fn at(&self, now: std::time::Duration, rect: Rect) -> (Rect, f64) {
+        let e = 1.0 - (1.0 - self.progress(now)).powi(3);
+        let x = self.from.x + (rect.x - self.from.x) * e;
+        let y = self.from.y + (rect.y - self.from.y) * e;
+        let r = Rect::new(x, y, rect.w, rect.h);
+        if !self.opening {
+            return (r, 1.0);
+        }
+        let s = 0.9 + 0.1 * e;
+        (Rect::centered(r.center(), Size::new(r.w * s, r.h * s)), e)
+    }
 }
 
 /// A window's place in a loaded scene: the load, and the scene's window it is.

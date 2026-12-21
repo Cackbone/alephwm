@@ -11,7 +11,8 @@ at the edge.
 text console or as a login session), runs in a window inside another Wayland session for
 trying it out, and headless for tests. Lock screens, idle daemons, screenshots, screen
 recording, bar modules for desktops and windows, and scenes (groups of windows opened
-together, each in its place) work; animations don't yet.
+together, each in its place) work. The view and windows animate (opening, moving);
+closing windows don't yet.
 
 ## Layout
 
@@ -113,7 +114,8 @@ name = "eDP-1"
 scale = 1.25
 ```
 
-Other sections: `[view]` (zoom limits, pan step), `[snap]` (gap between windows),
+Other sections: `[view]` (zoom limits, pan step, `animation_ms` for the view and
+windows, 0 for none), `[snap]` (gap between windows),
 `[hotplug]` (what an unplugged screen's desktops do), `[decorations]` (borders),
 `[[layer_rule]]`, `[nested]` (running in a window) and `include = [...]` for other files.
 `alephwm msg binds` lists the bindings in effect.

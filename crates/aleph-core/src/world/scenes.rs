@@ -170,7 +170,7 @@ impl World {
             let size = self.windows[&w].rect.size();
             let size = slot_size(&scene.windows[index]).unwrap_or(size);
             if let Some(origin) = self.slot_origin(id, index, Some(size)) {
-                self.move_window(w, origin);
+                self.glide_window(w, origin);
                 self.instance_mut(id).expect("exists").slots[index].placed = Some(origin);
             }
         }

@@ -254,7 +254,7 @@ impl SceneRef<'_> {
         let windows = |renderer: &mut GlesRenderer, out: &mut Vec<ScreenElement>| {
             for v in visible.iter().rev() {
                 let Some(win) = self.win(v.window) else { continue };
-                let alpha = self.world.window(v.window).map_or(1.0, |w| w.props.opacity) as f32;
+                let alpha = (self.world.window(v.window).map_or(1.0, |w| w.props.opacity) * v.alpha) as f32;
                 let geo = win.window.geometry();
                 let origin = at(v.rect.x - geo.loc.x as f64 * v.zoom, v.rect.y - geo.loc.y as f64 * v.zoom);
                 let elems: Vec<Surf> = win.window.render_elements(renderer, origin, Scale::from(1.0), alpha);
@@ -267,7 +267,14 @@ impl SceneRef<'_> {
                         .unwrap_or(self.world.config().decorations.border_width);
                     if bw > 0.0 {
                         for (b, r) in win.borders.iter().zip(border_rects(v.rect, bw)) {
-                            crop_solid(solid(b, at(r.x, r.y)), out);
+                            let e = SolidColorRenderElement::from_buffer(
+                                b,
+                                at(r.x, r.y),
+                                Scale::from(1.0),
+                                v.alpha as f32,
+                                Kind::Unspecified,
+                            );
+                            crop_solid(e, out);
                         }
                     }
                 }

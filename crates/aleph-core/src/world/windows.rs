@@ -44,6 +44,7 @@ impl World {
                 shrinking_on_open: false,
                 anchor: None,
                 scene: None,
+                anim: None,
             },
         );
         self.windows.get_mut(&id).expect("just added").command = command;
@@ -178,6 +179,10 @@ impl World {
         w.home = home;
         w.rect = Rect::from_origin_size(origin, size);
         w.mapped = true;
+        let duration = std::time::Duration::from_millis(self.config.view.animation_ms as u64);
+        if !duration.is_zero() {
+            w.anim = Some(WinAnim { from: origin, opening: true, start: self.now, duration });
+        }
         let fullscreen = w.props.fullscreen;
         let focus_on_open = w.props.focus_on_open;
         match home {
@@ -415,6 +420,11 @@ impl World {
         w.rect.x = to.x;
         w.rect.y = to.y;
         w.sizing = Sizing::Normal;
+        // a glide stops where it is; an opening window opens where it now is
+        match &mut w.anim {
+            Some(a) if a.opening => a.from = to,
+            _ => w.anim = None,
+        }
         self.emit_window_changed(id);
     }
 
@@ -431,7 +441,24 @@ impl World {
         let z = self.zoom_of(id);
         if let Some(w) = self.windows.get(&id) {
             let to = Point::new(w.rect.x + dx / z, w.rect.y + dy / z);
-            self.move_window(id, to);
+            self.glide_window(id, to);
+        }
+    }
+
+    /// Moves a window, drawn gliding there from where it is drawn now.
+    pub(super) fn glide_window(&mut self, id: WindowId, to: Point) {
+        let duration = std::time::Duration::from_millis(self.config.view.animation_ms as u64);
+        let now = self.now;
+        let from = self.windows.get(&id).filter(|w| w.mapped).map(|w| match w.anim {
+            Some(a) if !a.opening => a.at(now, w.rect).0.origin(),
+            _ => w.rect.origin(),
+        });
+        self.move_window(id, to);
+        if let (Some(from), false) = (from, duration.is_zero())
+            && let Some(w) = self.windows.get_mut(&id)
+            && from != to
+        {
+            w.anim = Some(WinAnim { from, opening: false, start: now, duration });
         }
     }
 

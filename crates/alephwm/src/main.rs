@@ -16,6 +16,7 @@ mod shell;
 mod spawn;
 mod state;
 mod toplevels;
+mod workspaces;
 mod x11;
 
 use std::path::PathBuf;

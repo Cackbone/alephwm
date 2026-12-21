@@ -260,6 +260,14 @@ impl World {
         self.desktop_by_key(owner, n).filter(|d| self.desktops[d].host == output)
     }
 
+    /// Shows a desktop on the screen it is on and focuses there, as a bar asks.
+    pub fn activate_desktop(&mut self, id: DesktopId) {
+        let Some(host) = self.desktops.get(&id).map(|d| d.host) else { return };
+        if self.output(host).is_some_and(|o| o.status == OutputStatus::Connected && o.current != id) {
+            self.go_to_desktop(host, id);
+        }
+    }
+
     /// The desktops a screen lists: its own by number, then hosted ones.
     pub fn desktop_list(&self, output: OutputId) -> Vec<DesktopId> {
         let mut list: Vec<&Desktop> = self.desktops.values().filter(|d| d.host == output).collect();

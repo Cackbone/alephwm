@@ -205,9 +205,13 @@ impl Aleph {
             self.layer_focus = None;
         }
         let focused = self.world.focused();
-        let target = self.layer_focus.clone().or_else(|| {
-            focused.and_then(|id| self.win(id)).and_then(|w| w.window.toplevel()).map(|t| t.wl_surface().clone())
-        });
+        let target = if self.world.is_locked() {
+            self.lock_focus()
+        } else {
+            self.layer_focus.clone().or_else(|| {
+                focused.and_then(|id| self.win(id)).and_then(|w| w.window.toplevel()).map(|t| t.wl_surface().clone())
+            })
+        };
         let keyboard = self.seat.get_keyboard().expect("the seat has a keyboard");
         if keyboard.current_focus() != target && !keyboard.is_grabbed() {
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());

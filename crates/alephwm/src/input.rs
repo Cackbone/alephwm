@@ -113,7 +113,8 @@ impl Aleph {
             let raw = handle.raw_syms().first().map(|k| k.raw());
             let modified = handle.modified_sym().raw();
             let mods = mods_of(mods);
-            match data.world.key_pressed(mods, raw, modified, false, false) {
+            let locked = data.world.is_locked();
+            match data.world.key_pressed(mods, raw, modified, false, locked) {
                 Some(repeats) => {
                     data.input.suppressed_keys.insert(keycode.raw());
                     FilterResult::Intercept(repeats.then_some((mods, raw, modified)))
@@ -135,7 +136,8 @@ impl Aleph {
         let timer = self.handle.insert_source(Timer::from_duration(delay), move |_, _, state: &mut Aleph| {
             let Some(r) = &state.input.repeat else { return TimeoutAction::Drop };
             let (mods, raw, modified) = (r.mods, r.raw, r.modified);
-            let again = state.world.key_pressed(mods, raw, modified, true, false) == Some(true);
+            let locked = state.world.is_locked();
+            let again = state.world.key_pressed(mods, raw, modified, true, locked) == Some(true);
             state.apply_effects();
             if again {
                 TimeoutAction::ToDuration(every)

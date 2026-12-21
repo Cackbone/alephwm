@@ -5,6 +5,7 @@ mod handlers;
 mod headless;
 mod input;
 mod ipc;
+mod lock;
 mod msg;
 mod nested;
 mod render;

@@ -37,7 +37,7 @@ impl World {
     /// The mouse binding for a button, scroll or gesture with these modifiers, the pointer
     /// being on the empty canvas or over a window (or a panel), if any.
     pub fn mouse_binding(&self, mods: Mods, input: MouseInput, on: MouseContext) -> Option<MouseAction> {
-        if self.mode != DEFAULT_MODE {
+        if self.mode != DEFAULT_MODE || self.locked {
             return None;
         }
         self.binds.button(on, mods, input).cloned()

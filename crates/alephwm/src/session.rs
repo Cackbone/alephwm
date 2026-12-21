@@ -37,6 +37,9 @@ impl Aleph {
     /// After each batch of events: time moves on, effects and events go out, and a frame
     /// is asked for if anything changed.
     pub fn idle(&mut self) {
+        if std::mem::take(&mut self.frame_prepared) {
+            self.lock_after_frame();
+        }
         self.world.advance(self.start.elapsed());
         self.apply_effects();
         self.spawner.reap();

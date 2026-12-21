@@ -199,7 +199,8 @@ configured gap between them. Without a size, the app picks its own.
 `scene save NAME` writes the focused screen's current desktop to `scenes/NAME.toml`:
 the screen, the desktop, the view and each window's place, app id and start command
 (the previous file is kept as `NAME.toml.old`). Loading it puts everything back where
-it was. With `relative`, positions are kept around the view's centre and the scene
+it was. Saving over an existing scene only updates where its windows are: its other
+settings (`autoload`, `when_output_gone`, `focus`…) and window names stay. With `relative`, positions are kept around the view's centre and the scene
 opens on whichever screen and desktop has the focus. The file is plain TOML, ready to
 edit: add names, `beside`, variables.
 

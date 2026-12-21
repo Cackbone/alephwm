@@ -259,10 +259,14 @@ impl Aleph {
         let dir = self.config_path.parent().unwrap_or(std::path::Path::new(".")).join("scenes");
         let path = dir.join(format!("{name}.toml"));
         let written = std::fs::create_dir_all(&dir).and_then(|()| {
-            if path.exists() {
-                std::fs::rename(&path, path.with_extension("toml.old"))?;
-            }
-            std::fs::write(&path, scene.to_toml())
+            let text = match std::fs::read_to_string(&path) {
+                Ok(old) => {
+                    std::fs::rename(&path, path.with_extension("toml.old"))?;
+                    scene.to_toml_over(&old)
+                }
+                Err(_) => scene.to_toml(),
+            };
+            std::fs::write(&path, text)
         });
         match written {
             Ok(()) => {

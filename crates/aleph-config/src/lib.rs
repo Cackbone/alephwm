@@ -653,6 +653,56 @@ impl SavedScene {
         t.insert("window".into(), Value::Array(windows));
         toml::to_string(&t).expect("a table of plain values")
     }
+
+    /// The scene file's text when it replaces `old`: where the windows are comes from
+    /// this save, the rest of the old file stays (autoload, what happens on unplug,
+    /// focus…), and windows keep their names by app id.
+    pub fn to_toml_over(&self, old: &str) -> String {
+        use toml::Value;
+        let Ok(mut old) = old.parse::<toml::Table>() else { return self.to_toml() };
+        let new: toml::Table = self.to_toml().parse().expect("written above");
+        let mut old_windows: Vec<toml::Table> = match old.remove("window") {
+            Some(Value::Array(a)) => a.into_iter().filter_map(|w| w.as_table().cloned()).collect(),
+            _ => Vec::new(),
+        };
+        for key in ["output", "desktop", "anchor", "view", "window"] {
+            old.remove(key);
+        }
+        let mut names = Vec::new();
+        let windows: Vec<Value> = new
+            .get("window")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|w| w.as_table().cloned())
+            .map(|mut w| {
+                let app_id = w.get("app_id").cloned();
+                if let Some(i) = old_windows.iter().position(|o| app_id.is_some() && o.get("app_id") == app_id.as_ref())
+                {
+                    let o = old_windows.remove(i);
+                    for key in ["name", "title"] {
+                        if let Some(v) = o.get(key) {
+                            w.insert(key.into(), v.clone());
+                        }
+                    }
+                    if let Some(Value::String(n)) = o.get("name") {
+                        names.push(n.clone());
+                    }
+                }
+                Value::Table(w)
+            })
+            .collect();
+        if old.get("focus").and_then(Value::as_str).is_some_and(|f| !names.iter().any(|n| n == f)) {
+            old.remove("focus");
+        }
+        for (k, v) in new {
+            if k != "window" {
+                old.insert(k, v);
+            }
+        }
+        old.insert("window".into(), Value::Array(windows));
+        toml::to_string(&old).expect("a table of plain values")
+    }
 }
 
 /// Properties set on matching windows. Later rules override earlier ones, field by field.
@@ -1333,6 +1383,29 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(config.window_rules.len(), 2);
         assert_eq!(config.scenes["show"].windows[0].command.as_deref(), Some("clock"));
+    }
+
+    #[test]
+    fn saving_over_a_scene_keeps_its_settings_and_names() {
+        let old = "autoload = true\nwhen_output_gone = \"close\"\nfocus = \"clock\"\nanchor = \"view\"\n\
+                   [[window]]\nname = \"clock\"\napp_id = \"clock\"\ncommand = \"c\"\nrect = [0, 0, 10, 10]\n";
+        let saved = SavedScene {
+            output: Some("DP-1".into()),
+            desktop: Some(1),
+            relative: false,
+            view: None,
+            windows: vec![
+                SavedWindow { app_id: "clock".into(), command: Some("c".into()), rect: [5.0, 5.0, 10.0, 10.0] },
+                SavedWindow { app_id: "btop".into(), command: Some("b".into()), rect: [20.0, 5.0, 10.0, 10.0] },
+            ],
+        };
+        let text = saved.to_toml_over(old);
+        let scene: Scene = toml::from_str(&text).unwrap();
+        assert!(scene.autoload && scene.when_output_gone == SceneOutputGone::Close, "{text}");
+        assert_eq!(scene.focus.as_deref(), Some("clock"));
+        assert_eq!(scene.anchor, SceneAnchor::Canvas);
+        assert_eq!(scene.windows[0].name.as_deref(), Some("clock"));
+        assert_eq!(scene.windows[1].rect, Some([20.0, 5.0, 10.0, 10.0]));
     }
 
     #[test]

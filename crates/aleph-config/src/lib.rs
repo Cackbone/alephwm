@@ -222,10 +222,10 @@ impl Default for Focus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Placement {
-    /// Around the desktop's windows, turning clockwise like the squares of a golden
-    /// spiral: right of them (tops level), below (right edges lined up), left (bottoms
-    /// level), above (left edges lined up); the first at the centre of the canvas. Dialogs
-    /// open over the window they belong to.
+    /// A square spiral on a grid from the centre of the canvas: right, down, left twice,
+    /// up twice, right three times, … Windows in a column or row line up; windows keep
+    /// their size. A free spot left by a closed window is reused when the new one fits.
+    /// Dialogs open over the window they belong to.
     Spiral,
     /// Beside the focused window when it is in view, without overlapping others.
     NearFocus,

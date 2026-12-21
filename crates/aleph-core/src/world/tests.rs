@@ -380,33 +380,57 @@ fn a_window_bigger_than_the_screen_is_brought_down_to_fit() {
 }
 
 #[test]
-fn new_windows_turn_around_the_others_in_a_spiral() {
+fn new_windows_follow_a_square_spiral() {
     let mut d = Desk::new("");
     d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
-    fn open(w: &mut World, width: f64, height: f64) -> Rect {
+    fn open(w: &mut World, width: f64, height: f64) -> (WindowId, Rect) {
         let id = w.window_created(NewWindow::default());
         w.window_mapped(id, Size::new(width, height));
-        w.window(id).unwrap().rect
+        (id, w.window(id).unwrap().rect)
     }
-    let first = open(&mut d.w, 800.0, 600.0);
-    assert_eq!(first.center(), Point::new(0.0, 0.0));
-    let right = open(&mut d.w, 400.0, 300.0);
-    assert_eq!((right.x, right.y), (first.right() + 14.0, first.y));
-    let below = open(&mut d.w, 500.0, 200.0);
-    let group = crate::layout::bounding_box(&[first, right]).unwrap();
-    assert_eq!((below.y, below.right()), (group.bottom() + 14.0, group.right()));
-    let left = open(&mut d.w, 300.0, 300.0);
-    let group = crate::layout::bounding_box(&[first, right, below]).unwrap();
-    assert_eq!((left.right(), left.bottom()), (group.x - 14.0, group.bottom()));
-    let above = open(&mut d.w, 300.0, 100.0);
-    let group = crate::layout::bounding_box(&[first, right, below, left]).unwrap();
-    assert_eq!((above.bottom(), above.x), (group.y - 14.0, group.x));
+    // right, down, left, left, up, up, right, right, right
+    let expected = [
+        (-200.0, -150.0),
+        (214.0, -150.0),
+        (214.0, 164.0),
+        (-200.0, 164.0),
+        (-614.0, 164.0),
+        (-614.0, -150.0),
+        (-614.0, -464.0),
+        (-200.0, -464.0),
+        (214.0, -464.0),
+        (628.0, -464.0),
+    ];
+    let mut ids = Vec::new();
+    for (n, (x, y)) in expected.iter().enumerate() {
+        let (id, r) = open(&mut d.w, 400.0, 300.0);
+        assert_eq!((r.x, r.y), (*x, *y), "window {n}");
+        ids.push(id);
+    }
     // a dialog opens over its window, outside the spiral
     let parent = d.w.focused().unwrap();
     let dialog = d.w.window_created(NewWindow { parent: Some(parent), ..NewWindow::default() });
     d.w.window_mapped(dialog, Size::new(200.0, 100.0));
-    assert_eq!(d.w.window(dialog).unwrap().rect.center(), above.center());
-    let next = open(&mut d.w, 100.0, 100.0);
-    let group = crate::layout::bounding_box(&[first, right, below, left, above]).unwrap();
-    assert_eq!((next.x, next.y), (group.right() + 14.0, group.y));
+    assert_eq!(d.w.window(dialog).unwrap().rect.center(), d.w.window(parent).unwrap().rect.center());
+    // a closed window's spot is taken again
+    d.w.window_closed(ids[3]);
+    assert_eq!(open(&mut d.w, 400.0, 300.0).1.origin(), Point::new(-200.0, 164.0));
+}
+
+#[test]
+fn spiral_windows_of_any_size_never_cover_each_other() {
+    let mut d = Desk::new("");
+    let sizes = [(900.0, 700.0), (300.0, 200.0), (500.0, 900.0), (1200.0, 300.0), (200.0, 200.0), (700.0, 500.0)];
+    let mut rects = Vec::new();
+    for n in 0..18 {
+        let (w, h) = sizes[n % sizes.len()];
+        let id = d.w.window_created(NewWindow::default());
+        d.w.window_mapped(id, Size::new(w, h));
+        rects.push(d.w.window(id).unwrap().rect);
+    }
+    for (a, ra) in rects.iter().enumerate() {
+        for rb in &rects[a + 1..] {
+            assert!(ra.intersection(rb).is_none_or(|i| i.area() < 0.5), "{ra:?} covers {rb:?}");
+        }
+    }
 }

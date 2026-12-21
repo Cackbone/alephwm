@@ -113,18 +113,21 @@ impl World {
                 self.effects.push(Effect::Configure { window: id, size: Some(fit), fullscreen: false });
             }
         }
-        let spiral = self.config.windows.placement == aleph_config::Placement::Spiral
-            && self.windows[&id].parent.is_none()
-            && self.windows[&id].pending_position.is_none()
-            && self.windows[&id].props.position.is_none();
-        let group_empty = match home {
-            Home::Desktop(d) => !self.desktops[&d]
-                .stack
-                .iter()
-                .any(|o| *o != id && self.windows.get(o).is_some_and(|o| o.parent.is_none())),
-            Home::Pinned(_) => true,
+        let spiral = match home {
+            Home::Desktop(d)
+                if self.config.windows.placement == aleph_config::Placement::Spiral
+                    && self.windows[&id].parent.is_none()
+                    && self.windows[&id].pending_position.is_none()
+                    && self.windows[&id].props.position.is_none() =>
+            {
+                Some((d, self.spiral_spot(d, id, size)))
+            }
+            _ => None,
         };
-        let origin = self.initial_position(id, home, size);
+        let origin = match spiral {
+            Some((_, (origin, _))) => origin,
+            None => self.initial_position(id, home, size),
+        };
         let w = self.windows.get_mut(&id).expect("checked above");
         w.home = home;
         w.rect = Rect::from_origin_size(origin, size);
@@ -135,9 +138,8 @@ impl World {
             Home::Desktop(d) => {
                 let desk = self.desktops.get_mut(&d).expect("checked above");
                 desk.stack.push(id);
-                if spiral {
-                    // an empty desktop starts a new spiral
-                    desk.spiral = if group_empty { 1 } else { desk.spiral + 1 };
+                if let Some((_, (origin, cell))) = spiral {
+                    desk.spiral.push((id, cell, origin));
                 }
             }
             Home::Pinned(o) => {
@@ -160,6 +162,27 @@ impl World {
         if focus_on_open && visible {
             self.focus_window_by_action(id);
         }
+    }
+
+    /// The next spot of desktop `d`'s spiral for a window of `size`, and its cell. Windows
+    /// that left the desktop, closed, or were moved from their spot leave the spiral first.
+    fn spiral_spot(&mut self, d: DesktopId, id: WindowId, size: Size) -> (Point, (i32, i32)) {
+        let windows = &self.windows;
+        let desk = self.desktops.get_mut(&d).expect("the window's desktop");
+        desk.spiral.retain(|(w, _, origin)| {
+            *w != id
+                && windows.get(w).is_some_and(|w| w.mapped && w.home == Home::Desktop(d) && w.rect.origin() == *origin)
+        });
+        let slots: Vec<((i32, i32), Rect)> = desk.spiral.iter().map(|(w, cell, _)| (*cell, windows[w].rect)).collect();
+        let others: Vec<Rect> = desk
+            .stack
+            .iter()
+            .filter(|o| **o != id)
+            .filter_map(|o| windows.get(o))
+            .filter(|o| o.parent.is_none())
+            .map(|o| o.rect)
+            .collect();
+        layout::place_in_square_spiral(size, &slots, &others, self.config.snap.gap)
     }
 
     fn initial_position(&self, id: WindowId, home: Home, size: Size) -> Point {
@@ -186,20 +209,8 @@ impl World {
                 }
                 let usable = vp.usable_canvas();
                 match self.config.windows.placement {
-                    aleph_config::Placement::Spiral => {
-                        // the desktop's own windows: dialogs and the window being placed aside
-                        let group: Vec<Rect> = self.desktops[&d]
-                            .stack
-                            .iter()
-                            .filter(|o| **o != id)
-                            .filter_map(|o| self.windows.get(o))
-                            .filter(|o| o.parent.is_none())
-                            .map(|o| o.rect)
-                            .collect();
-                        // the first window takes the centre; the next ones the sides in turn
-                        let turn = self.desktops[&d].spiral.saturating_sub(1);
-                        layout::place_in_spiral(size, &group, turn, self.config.snap.gap)
-                    }
+                    // placed by `spiral_spot` when it applies
+                    aleph_config::Placement::Spiral => Rect::centered(usable.center(), size).origin(),
                     aleph_config::Placement::Center => Rect::centered(usable.center(), size).origin(),
                     aleph_config::Placement::Cursor => {
                         let host = self.desktops[&d].host;

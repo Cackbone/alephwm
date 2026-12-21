@@ -36,21 +36,97 @@ fn beside(a: &Rect, size: Size, gap: f64) -> [Rect; 4] {
     ]
 }
 
-/// Where a window of `size` goes in a spiral around `group` (the desktop's windows): on
-/// side `turn % 4` of their bounding box, `gap` away, from the corner where the previous
-/// turn ended, as the squares of a golden spiral: right (tops level), below (right edges
-/// lined up), left (bottoms level), above (left edges lined up). With no group, at the
-/// centre of the canvas.
-pub fn place_in_spiral(size: Size, group: &[Rect], turn: usize, gap: f64) -> Point {
-    let Some(b) = bounding_box(group) else {
-        return Rect::centered(Point::new(0.0, 0.0), size).origin();
-    };
-    match turn % 4 {
-        0 => Point::new(b.right() + gap, b.y),
-        1 => Point::new(b.right() - size.w, b.bottom() + gap),
-        2 => Point::new(b.x - gap - size.w, b.bottom() - size.h),
-        _ => Point::new(b.x, b.y - gap - size.h),
+/// The first `count` cells of a square spiral on a grid (y down): the centre, then right
+/// 1, down 1, left 2, up 2, right 3, down 3, …
+pub fn square_spiral(count: usize) -> Vec<(i32, i32)> {
+    const STEPS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+    let mut cells = vec![(0, 0)];
+    let (mut x, mut y, mut run, mut turn) = (0, 0, 1, 0);
+    while cells.len() < count {
+        for _ in 0..2 {
+            let (dx, dy) = STEPS[turn % 4];
+            for _ in 0..run {
+                x += dx;
+                y += dy;
+                cells.push((x, y));
+            }
+            turn += 1;
+        }
+        run += 1;
     }
+    cells.truncate(count);
+    cells
+}
+
+/// Where a window of `size` goes in a square spiral, and its cell. `slots` are the windows
+/// already in the spiral with their cells; `others` every window it must not cover.
+///
+/// The first window is centred on the canvas origin. Each next one takes the first free
+/// cell: windows in a column share their left edge (right edge left of the centre), in a
+/// row their top edge (bottom edge above the centre); a new column or row starts `gap`
+/// past the ones before it. A free cell inside the spiral (its window closed) is reused
+/// when the window fits there; past the spiral's end, a window that would cover another
+/// moves on in the direction the spiral goes.
+pub fn place_in_square_spiral(
+    size: Size,
+    slots: &[((i32, i32), Rect)],
+    others: &[Rect],
+    gap: f64,
+) -> (Point, (i32, i32)) {
+    if slots.is_empty() {
+        return (Rect::centered(Point::new(0.0, 0.0), size).origin(), (0, 0));
+    }
+    let cells = square_spiral(4096);
+    let used = |c: &(i32, i32)| slots.iter().any(|(s, _)| s == c);
+    let last = cells.iter().rposition(used).unwrap_or(0);
+    let covers = |r: &Rect| others.iter().find(|o| r.intersection(o).is_some_and(|i| i.area() > 0.5)).copied();
+    for (n, &cell) in cells.iter().enumerate().filter(|(_, c)| !used(c)) {
+        let mut r = Rect::from_origin_size(spiral_origin(cell, size, slots, gap), size);
+        if n < last {
+            if covers(&r).is_none() {
+                return (r.origin(), cell);
+            }
+            continue;
+        }
+        let (px, py) = cells[n - 1];
+        for _ in 0..=others.len() {
+            let Some(o) = covers(&r) else { break };
+            match (cell.0 - px, cell.1 - py) {
+                (1, _) => r.x = o.right() + gap,
+                (-1, _) => r.x = o.x - gap - r.w,
+                (_, 1) => r.y = o.bottom() + gap,
+                _ => r.y = o.y - gap - r.h,
+            }
+        }
+        return (r.origin(), cell);
+    }
+    let b = bounding_box(others).unwrap_or_default();
+    (Point::new(b.right() + gap, b.y), (i32::MAX, 0))
+}
+
+/// Where a window of `size` goes in `cell`, from the rows and columns around it.
+fn spiral_origin(cell: (i32, i32), size: Size, slots: &[((i32, i32), Rect)], gap: f64) -> Point {
+    // one axis at a time: (cell index, start, end) of each slot along it
+    let place = |at: i32, length: f64, lines: &[(i32, f64, f64)]| -> f64 {
+        let same: Vec<_> = lines.iter().filter(|l| l.0 == at).collect();
+        if !same.is_empty() {
+            return if at >= 0 {
+                same.iter().map(|l| l.1).fold(f64::INFINITY, f64::min)
+            } else {
+                same.iter().map(|l| l.2).fold(f64::NEG_INFINITY, f64::max) - length
+            };
+        }
+        let before = lines.iter().filter(|l| l.0 < at).map(|l| l.2).fold(f64::NEG_INFINITY, f64::max);
+        let after = lines.iter().filter(|l| l.0 > at).map(|l| l.1).fold(f64::INFINITY, f64::min);
+        match at.cmp(&0) {
+            std::cmp::Ordering::Greater if before.is_finite() => before + gap,
+            std::cmp::Ordering::Less if after.is_finite() => after - gap - length,
+            _ => -length / 2.0,
+        }
+    };
+    let columns: Vec<_> = slots.iter().map(|(c, r)| (c.0, r.x, r.right())).collect();
+    let rows: Vec<_> = slots.iter().map(|(c, r)| (c.1, r.y, r.bottom())).collect();
+    Point::new(place(cell.0, size.w, &columns), place(cell.1, size.h, &rows))
 }
 
 /// Where a new window of `size` goes, beside the focused window: next to it if there is

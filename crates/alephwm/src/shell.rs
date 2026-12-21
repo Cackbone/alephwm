@@ -280,11 +280,34 @@ impl Aleph {
         }
     }
 
+    /// Hands a changed layout or key repeat to the keyboard (apps get them at once).
+    fn reconfigure_keyboard(&mut self, old: &aleph_config::Keyboard) {
+        let kb = self.config().input.keyboard.clone();
+        let Some(keyboard) = self.seat.get_keyboard() else { return };
+        if (kb.repeat_rate, kb.repeat_delay) != (old.repeat_rate, old.repeat_delay) {
+            keyboard.change_repeat_info(kb.repeat_rate as i32, kb.repeat_delay as i32);
+        }
+        if (&kb.layout, &kb.variant, &kb.model, &kb.options) != (&old.layout, &old.variant, &old.model, &old.options) {
+            let xkb = smithay::input::keyboard::XkbConfig {
+                rules: "",
+                model: &kb.model,
+                layout: &kb.layout,
+                variant: &kb.variant,
+                options: if kb.options.is_empty() { None } else { Some(kb.options.clone()) },
+            };
+            if let Err(e) = keyboard.set_xkb_config(self, xkb) {
+                tracing::warn!("keyboard layout not changed: {e:?}");
+            }
+        }
+    }
+
     pub fn reload_config(&mut self) {
         match aleph_config::Config::load(&self.config_path) {
             Ok(config) => {
+                let old = self.config().input.keyboard.clone();
                 self.world.set_config(Arc::new(config));
                 self.reconfigure_devices();
+                self.reconfigure_keyboard(&old);
                 self.world_event(aleph_ipc::Event::ConfigReloaded { error: None });
                 tracing::info!("configuration reloaded");
             }

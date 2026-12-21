@@ -122,7 +122,7 @@ impl Default for Keyboard {
             options: String::new(),
             num_lock: false,
             repeat_rate: 25,
-            repeat_delay: 600,
+            repeat_delay: 200,
         }
     }
 }

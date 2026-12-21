@@ -7,8 +7,11 @@ infinite canvas you pan and zoom. Windows keep their own size and are placed, sn
 and moved around freely. Focus moves in any direction and carries on to the next screen
 at the edge.
 
-**Status:** early development. It runs in a window inside another Wayland session (for
-trying it out) and headless (for tests); it doesn't drive real screens yet.
+**Status:** early development, not yet a daily driver. It drives real screens (from a
+text console or as a login session), runs in a window inside another Wayland session for
+trying it out, and headless for tests. Lock screens, idle daemons, screenshots and bar
+modules for desktops and windows work; screen recording through wlr-screencopy and
+animations don't yet.
 
 ## Layout
 

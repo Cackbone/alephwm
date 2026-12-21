@@ -10,7 +10,8 @@ at the edge.
 **Status:** early development, not yet a daily driver. It drives real screens (from a
 text console or as a login session), runs in a window inside another Wayland session for
 trying it out, and headless for tests. Lock screens, idle daemons, screenshots, screen
-recording and bar modules for desktops and windows work; animations don't yet.
+recording, bar modules for desktops and windows, and scenes (groups of windows opened
+together, each in its place) work; animations don't yet.
 
 ## Layout
 
@@ -139,8 +140,60 @@ Bound to keys, mouse buttons, or run with `alephwm msg action …`:
 | `home` | the canvas origin; again, back to where the view was |
 | `zoom in\|out\|reset\|LEVEL`, `pan DIR [PX]` | move the view |
 | `mode NAME` | enter a binding mode (`mode default` leaves) |
+| `scene load NAME [VAR=VALUE …]`, `scene close NAME` | open a [scene](#scenes); close its windows |
 | `power-off-monitors`, `power-on-monitors` | screens off until the next input, or back on |
 | `none` | nothing (removes a built-in binding) |
+
+## Scenes
+
+A scene is a group of windows opened together, each straight into its place: a
+workspace for a project, a dashboard on a side screen, a set of terminals. Write one per
+file in `~/.config/alephwm/scenes/NAME.toml` (or inline as `[scene.NAME]` in the
+configuration), then open it with `scene load NAME` from a binding, from
+`alephwm msg action`, or at start with `autoload = true`.
+
+```toml
+# ~/.config/alephwm/scenes/dev.toml
+output = "focused"         # "focused" (default), "cursor" or a screen's name
+desktop = "empty"          # "current" (default), a number, or the first "empty" one
+anchor = "view"            # positions from: the view's centre (default), the "canvas"
+                           # origin, the "focused" window, or "free" (placed like a new window)
+when_occupied = "beside"   # windows already there: "beside" (default), "overlap",
+                           # "move-aside", or "empty-desktop"
+view = "fit"               # "keep" (default), "fit" the scene, or { center = [x, y], zoom = z }
+focus = "editor"           # which window gets the focus (by name)
+
+[[window]]
+name = "editor"
+app_id = "emacs"           # an open emacs is moved here instead of starting another
+command = "emacs {dir}"    # {dir} comes from `scene load dev dir=~/code/project`
+rect = [-900, -500, 1100, 1000]
+
+[[window]]
+name = "shell"
+command = "kitty --directory {dir}"
+beside = { of = "editor", side = "right" }   # sized by the app, placed when it opens
+
+[[window]]
+command = "kitty --directory {dir}"
+beside = { of = "shell", side = "below", align = "end" }
+size = [600, 400]
+```
+
+Each window has either a `rect` (`[x, y, width, height]`), an `at` corner with an
+optional `size`, or goes `beside` another window of the scene: `side` is `right`,
+`left`, `below` or `above`, `align` is `start`, `center` or `end`, with the
+configured gap between them. Without a size, the app picks its own.
+
+- Windows get their size before their first frame and their place as they open, so
+  nothing appears elsewhere and jumps.
+- With `app_id` (and optionally `title`), a matching open window is moved into the
+  scene instead of starting a new one; `reuse = false` always starts new ones, for
+  templates like "two more terminals".
+- `when_output_gone = "close"` closes the scene's windows once its screen stays
+  unplugged; an autoloaded scene on a named screen opens again when the screen comes
+  back.
+- `scene close NAME` closes the windows the scene opened or took.
 
 ## Talking to it
 

@@ -121,7 +121,8 @@ scale = 1.25
 Other sections: `[view]` (zoom limits, pan step, `animation_ms` for the view and
 windows, 0 for none), `[snap]` (gap between windows),
 `[hotplug]` (what an unplugged screen's desktops do), `[decorations]` (borders),
-`[[layer_rule]]` (`hide_from_capture` by namespace, e.g. notifications), `[nested]`
+`[[layer_rule]]` (by namespace: `blur = true` and `corner_radius` frost what's behind a
+translucent bar, `hide_from_capture` keeps e.g. notifications out of captures), `[nested]`
 (running in a window) and `include = [...]` for other files.
 `alephwm msg binds` lists the bindings in effect.
 

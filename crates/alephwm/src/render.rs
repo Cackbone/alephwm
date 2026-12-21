@@ -24,6 +24,133 @@ render_elements! {
     Grid = PixelShaderElement,
     Cursor = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement<GlesRenderer>,
     Closing = CropRenderElement<smithay::backend::renderer::element::texture::TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>>,
+    Blur = smithay::backend::renderer::gles::element::TextureShaderElement,
+}
+
+/// Blur behind a panel: the picture under it, drawn at a quarter size, sampled around
+/// each point and cut to rounded corners.
+const BLUR_SHADER: &str = r#"#version 100
+
+//_DEFINES_
+
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+
+precision highp float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+
+uniform float alpha;
+varying vec2 v_coords;
+uniform vec2 texel;
+uniform vec2 size;
+uniform float radius;
+
+void main() {
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int x = -3; x <= 3; x++) {
+        for (int y = -3; y <= 3; y++) {
+            float w = exp(-float(x * x + y * y) / 8.0);
+            sum += texture2D(tex, v_coords + vec2(float(x), float(y)) * texel * 1.5) * w;
+            total += w;
+        }
+    }
+    vec4 color = vec4((sum / total).rgb, 1.0);
+    // rounded corners
+    vec2 p = v_coords * size;
+    vec2 q = abs(p - size * 0.5) - (size * 0.5 - vec2(radius));
+    float d = length(max(q, 0.0)) - radius;
+    float inside = clamp(0.5 - d, 0.0, 1.0);
+    gl_FragColor = color * alpha * inside;
+}
+"#;
+
+struct BlurProgram(smithay::backend::renderer::gles::GlesTexProgram);
+
+/// The blur shader, compiled once per renderer; `None` if it doesn't compile.
+fn blur_program(renderer: &mut GlesRenderer) -> Option<smithay::backend::renderer::gles::GlesTexProgram> {
+    if let Some(p) = renderer.egl_context().user_data().get::<BlurProgram>() {
+        return Some(p.0.clone());
+    }
+    let uniforms = [
+        UniformName::new("texel", UniformType::_2f),
+        UniformName::new("size", UniformType::_2f),
+        UniformName::new("radius", UniformType::_1f),
+    ];
+    let program = renderer
+        .compile_custom_texture_shader(BLUR_SHADER, &uniforms)
+        .inspect_err(|e| tracing::warn!("blur shader: {e}"))
+        .ok()?;
+    renderer.egl_context().user_data().insert_if_missing(|| BlurProgram(program.clone()));
+    Some(program)
+}
+
+/// The blur under a panel at `rect` (frame pixels), made from `below` (the elements under
+/// it, top first).
+fn blur_behind(
+    renderer: &mut GlesRenderer,
+    below: &[ScreenElement],
+    rect: Rectangle<i32, Physical>,
+    radius: f64,
+) -> Option<ScreenElement> {
+    use smithay::backend::allocator::Fourcc;
+    use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
+    use smithay::backend::renderer::element::{Element, RenderElement};
+    use smithay::backend::renderer::gles::GlesTexture;
+    use smithay::backend::renderer::gles::element::TextureShaderElement;
+    use smithay::backend::renderer::{Bind, Frame, Offscreen, Renderer};
+    use smithay::utils::Transform;
+
+    const DOWN: f64 = 4.0;
+    let program = blur_program(renderer)?;
+    let (w, h) =
+        (((rect.size.w as f64 / DOWN).ceil() as i32).max(1), ((rect.size.h as f64 / DOWN).ceil() as i32).max(1));
+    let size: Size<i32, Physical> = Size::from((w, h));
+    let mut texture: GlesTexture =
+        renderer.create_buffer(Fourcc::Abgr8888, size.to_logical(1).to_buffer(1, Transform::Normal)).ok()?;
+    {
+        let mut fb = renderer.bind(&mut texture).ok()?;
+        let mut frame = renderer.render(&mut fb, size, Transform::Normal).ok()?;
+        frame.clear([0.0, 0.0, 0.0, 1.0].into(), &[Rectangle::from_size(size)]).ok()?;
+        for e in below.iter().rev() {
+            let geo = e.geometry(Scale::from(1.0));
+            if geo.intersection(rect).is_none() {
+                continue;
+            }
+            let x = ((geo.loc.x - rect.loc.x) as f64 / DOWN).floor() as i32;
+            let y = ((geo.loc.y - rect.loc.y) as f64 / DOWN).floor() as i32;
+            let dst = Rectangle::new(
+                Point::from((x, y)),
+                Size::from((((geo.size.w as f64) / DOWN).ceil() as i32, ((geo.size.h as f64) / DOWN).ceil() as i32)),
+            );
+            let damage = [Rectangle::from_size(dst.size)];
+            if e.draw(&mut frame, e.src(), dst, &damage, &[], None).is_err() {
+                return None;
+            }
+        }
+        let _ = frame.finish().ok()?;
+    }
+    let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
+    // the whole small texture, stretched over the panel
+    let inner = TextureRenderElement::from_texture_buffer(
+        rect.loc.to_f64(),
+        &buffer,
+        None,
+        Some(Rectangle::from_size(Size::<f64, Logical>::from((w as f64, h as f64)))),
+        Some(Size::<i32, Logical>::from((rect.size.w, rect.size.h))),
+        Kind::Unspecified,
+    );
+    let uniforms = vec![
+        Uniform::new("texel", [1.0 / w as f32, 1.0 / h as f32]),
+        Uniform::new("size", [rect.size.w as f32, rect.size.h as f32]),
+        Uniform::new("radius", radius as f32),
+    ];
+    Some(ScreenElement::Blur(TextureShaderElement::new(inner, program, uniforms)))
 }
 
 /// The empty canvas.
@@ -252,9 +379,21 @@ impl SceneRef<'_> {
         }
 
         let map = layer_map_for_output(&screen.output);
-        let layers = |layer: Layer, renderer: &mut GlesRenderer, out: &mut Vec<ScreenElement>| {
+        // panels to blur behind: where in `out` (just under the panel), where, corner radius
+        let mut blurs: Vec<(usize, Rectangle<i32, Physical>, f64)> = Vec::new();
+        let layers = |layer: Layer,
+                      renderer: &mut GlesRenderer,
+                      out: &mut Vec<ScreenElement>,
+                      blurs: &mut Vec<(usize, Rectangle<i32, Physical>, f64)>| {
             for l in map.layers_on(layer).rev() {
                 let Some(geo) = map.layer_geometry(l) else { continue };
+                let rule = self
+                    .world
+                    .config()
+                    .layer_rules
+                    .iter()
+                    .filter(|r| r.namespace.matches(l.namespace()))
+                    .fold((None, None), |(b, c), r| (r.blur.or(b), r.corner_radius.or(c)));
                 if capture
                     && self
                         .world
@@ -268,6 +407,11 @@ impl SceneRef<'_> {
                 let origin = at(geo.loc.x as f64, geo.loc.y as f64);
                 let elems: Vec<Surf> = l.render_elements(renderer, origin, Scale::from(1.0), 1.0);
                 push_surfaces(elems, origin, s, out);
+                if rule.0 == Some(true) {
+                    let size =
+                        Size::from(((geo.size.w as f64 * s).round() as i32, (geo.size.h as f64 * s).round() as i32));
+                    blurs.push((out.len(), Rectangle::new(origin, size), rule.1.unwrap_or(0.0) * s));
+                }
             }
         };
 
@@ -339,22 +483,28 @@ impl SceneRef<'_> {
                 }
             }
         };
-        layers(Layer::Overlay, renderer, &mut out);
+        layers(Layer::Overlay, renderer, &mut out, &mut blurs);
         if fullscreen {
             closing(&mut out);
             windows(renderer, &mut out);
-            layers(Layer::Top, renderer, &mut out);
+            layers(Layer::Top, renderer, &mut out, &mut blurs);
         } else {
-            layers(Layer::Top, renderer, &mut out);
+            layers(Layer::Top, renderer, &mut out, &mut blurs);
             closing(&mut out);
             windows(renderer, &mut out);
         }
-        layers(Layer::Bottom, renderer, &mut out);
-        layers(Layer::Background, renderer, &mut out);
+        layers(Layer::Bottom, renderer, &mut out, &mut blurs);
+        layers(Layer::Background, renderer, &mut out, &mut blurs);
         if let Some((grid, _)) = &screen.grid {
             out.push(ScreenElement::Grid(grid.clone()));
         }
         crop_solid(solid(&screen.background, region.loc), &mut out);
+        // from the bottom-most panel up, so the indices stay right
+        for (i, rect, radius) in blurs.into_iter().rev() {
+            if let Some(e) = blur_behind(renderer, &out[i..], rect, radius) {
+                out.insert(i, e);
+            }
+        }
         out
     }
 }

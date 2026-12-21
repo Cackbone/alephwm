@@ -108,6 +108,11 @@ pub struct World {
     active: Option<OutputId>,
     pointer: Option<(OutputId, Point)>,
     mru: Vec<WindowId>,
+    /// Alt-Tab in progress: the windows in the order it goes through, where it is, and
+    /// the modifiers that keep it going.
+    cycle: Option<focus::Cycle>,
+    /// The modifiers of the key binding being run, if a key binding is running.
+    binding_mods: Option<aleph_config::Mods>,
     mode: String,
     launches: Vec<PendingLaunch>,
     scene_instances: Vec<scenes::SceneInstance>,
@@ -147,6 +152,8 @@ impl World {
             active: None,
             pointer: None,
             mru: Vec::new(),
+            cycle: None,
+            binding_mods: None,
             mode: DEFAULT_MODE.to_string(),
             launches: Vec::new(),
             scene_instances: Vec::new(),

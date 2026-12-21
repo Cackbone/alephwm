@@ -104,8 +104,12 @@ pub enum Action {
     PowerOnMonitors,
     /// Focus the nearest window in a direction; at the edge, carry on to the next screen.
     Focus(Direction),
-    /// Focus the previously focused window.
-    FocusLast,
+    /// Focus the previously focused window. From a binding with modifiers, pressing it
+    /// again while they are held goes further back (`back`: the other way), and letting
+    /// go of them settles on the window reached.
+    FocusLast {
+        back: bool,
+    },
     /// Move the focus to another screen.
     FocusOutput(OutputRef),
     /// Move the focused window by some logical pixels on screen (default: the nudge step).
@@ -241,7 +245,11 @@ impl FromStr for Action {
             "reload-config" => no_args(Action::ReloadConfig),
             "power-off-monitors" => no_args(Action::PowerOffMonitors),
             "power-on-monitors" => no_args(Action::PowerOnMonitors),
-            "focus-last" => no_args(Action::FocusLast),
+            "focus-last" => match words.as_slice() {
+                [] | ["next"] => Ok(Action::FocusLast { back: false }),
+                ["prev"] => Ok(Action::FocusLast { back: true }),
+                _ => err("focus-last takes nothing, `next` or `prev`"),
+            },
             "fit" => no_args(Action::Fit),
             "fill" => no_args(Action::Fill),
             "fullscreen" => no_args(Action::Fullscreen),
@@ -355,7 +363,8 @@ impl fmt::Display for Action {
             Action::PowerOffMonitors => f.write_str("power-off-monitors"),
             Action::PowerOnMonitors => f.write_str("power-on-monitors"),
             Action::Focus(d) => write!(f, "focus {}", d.name()),
-            Action::FocusLast => f.write_str("focus-last"),
+            Action::FocusLast { back: false } => f.write_str("focus-last"),
+            Action::FocusLast { back: true } => f.write_str("focus-last prev"),
             Action::FocusOutput(o) => write!(f, "focus-output {o}"),
             Action::Move(d, None) => write!(f, "move {}", d.name()),
             Action::Move(d, Some(s)) => write!(f, "move {} {}", d.name(), fmt_num(*s)),

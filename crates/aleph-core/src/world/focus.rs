@@ -22,9 +22,24 @@ pub(super) enum Cause {
     Refocus,
 }
 
+/// An Alt-Tab in progress.
+#[derive(Debug, Clone)]
+pub(crate) struct Cycle {
+    list: Vec<WindowId>,
+    index: usize,
+    pub(super) mods: aleph_config::Mods,
+    /// Set while the cycle itself moves the focus.
+    stepping: bool,
+}
+
 impl World {
     /// Gives the focus to a window (or to nothing), raising it unless hovered.
     pub(super) fn set_focus(&mut self, id: Option<WindowId>, cause: Cause) {
+        // any other focus change ends a cycle
+        if self.cycle.as_ref().is_some_and(|c| !c.stepping) {
+            self.cycle = None;
+        }
+        let stepping = self.cycle.is_some();
         let id = id.filter(|w| self.windows.get(w).is_some_and(|w| w.mapped));
         if let Some(w) = id {
             // focusing another window of a desktop ends its fullscreen
@@ -44,8 +59,10 @@ impl World {
                 self.windows.get_mut(&w).expect("checked").urgent = false;
                 self.events.push(Event::UrgentChanged { id: w.0, urgent: false });
             }
-            self.mru.retain(|m| *m != w);
-            self.mru.insert(0, w);
+            if !stepping {
+                self.mru.retain(|m| *m != w);
+                self.mru.insert(0, w);
+            }
         }
         if self.focus != id {
             self.focus = id;
@@ -384,13 +401,24 @@ impl World {
         }
     }
 
-    /// Focus the previously focused window (within the Alt-Tab scope).
-    pub(super) fn focus_last(&mut self) {
+    /// Focus the previously focused window (within the Alt-Tab scope). From a key binding
+    /// with modifiers, a cycle starts: more presses while they are held go further back
+    /// in the order the cycle started with, and the order only changes when they are let
+    /// go (`modifiers_changed`).
+    pub(super) fn focus_last(&mut self, back: bool) {
+        if let Some(c) = &mut self.cycle {
+            let n = c.list.len();
+            c.index = if back { (c.index + n - 1) % n } else { (c.index + 1) % n };
+            let w = c.list[c.index];
+            self.step_cycle(w);
+            return;
+        }
         let current = self.focus;
         let output = self.subject_output();
         let desktop = current.and_then(|c| self.window_desktop(c));
         let scope = self.config.focus.alt_tab;
-        let pick = self.mru.iter().copied().find(|w| {
+        let mut list: Vec<WindowId> = current.into_iter().collect();
+        list.extend(self.mru.iter().copied().filter(|w| {
             Some(*w) != current
                 && self.windows.get(w).is_some_and(|x| x.mapped && !x.props.skip_nav)
                 && self.window_output(*w).and_then(|o| self.output(o)).is_some_and(Output::connected)
@@ -399,9 +427,41 @@ impl World {
                     Scope::Output => self.window_output(*w) == output,
                     Scope::Desktop => self.window_desktop(*w) == desktop,
                 }
-        });
-        if let Some(w) = pick {
-            self.focus_window_by_action(w);
+        }));
+        let first = current.is_some() as usize;
+        if list.len() <= first {
+            return;
+        }
+        let index = if back && list.len() > first + 1 { list.len() - 1 } else { first };
+        let w = list[index];
+        match self.binding_mods.filter(|m| *m != aleph_config::Mods::NONE) {
+            Some(mods) => {
+                self.cycle = Some(Cycle { list, index, mods, stepping: false });
+                self.step_cycle(w);
+            }
+            None => {
+                self.focus_window_by_action(w);
+            }
+        }
+    }
+
+    fn step_cycle(&mut self, w: WindowId) {
+        if let Some(c) = &mut self.cycle {
+            c.stepping = true;
+        }
+        self.focus_window_by_action(w);
+        if let Some(c) = &mut self.cycle {
+            c.stepping = false;
+        }
+    }
+
+    /// The cycle settles: the window it reached comes first in the order.
+    pub(super) fn end_cycle(&mut self) {
+        if self.cycle.take().is_some()
+            && let Some(f) = self.focus
+        {
+            self.mru.retain(|m| *m != f);
+            self.mru.insert(0, f);
         }
     }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aleph_config::{Action, Config};
+use aleph_config::{Action, Config, Mods};
 use aleph_ipc::Anchor;
 
 use super::*;
@@ -606,4 +606,29 @@ fn loading_a_scene_again_puts_its_windows_back() {
     d.run("scene close pair");
     let closes = d.w.take_effects().iter().filter(|e| matches!(e, Effect::Close(_))).count();
     assert_eq!(closes, 2, "the windows belong to the new load");
+}
+
+#[test]
+fn alt_tab_held_goes_further_back_and_settles_on_release() {
+    let mut d = Desk::new("");
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    let a = d.open("a", Rect::new(0.0, 0.0, 300.0, 200.0));
+    let b = d.open("b", Rect::new(400.0, 0.0, 300.0, 200.0));
+    let c = d.open("c", Rect::new(800.0, 0.0, 300.0, 200.0));
+    for w in [a, b, c] {
+        d.w.focus_window_by_action(w);
+    }
+    assert_eq!(d.w.focused(), Some(c));
+    let tab = 0xff09; // Tab
+    // Alt held, Tab twice: c → b → a
+    d.w.key_pressed(Mods::ALT, Some(tab), tab, false, false);
+    assert_eq!(d.w.focused(), Some(b));
+    d.w.key_pressed(Mods::ALT, Some(tab), tab, false, false);
+    assert_eq!(d.w.focused(), Some(a));
+    d.w.modifiers_changed(Mods::NONE);
+    // a settled first, c (where it started) second: a lone Alt+Tab goes back to c
+    d.w.key_pressed(Mods::ALT, Some(tab), tab, false, false);
+    d.w.modifiers_changed(Mods::NONE);
+    assert_eq!(d.w.focused(), Some(c));
+    d.check();
 }

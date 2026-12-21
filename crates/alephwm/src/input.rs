@@ -103,6 +103,7 @@ impl Aleph {
             self.stop_repeat();
         }
         let repeat = keyboard.input(self, keycode, state, SERIAL_COUNTER.next_serial(), time, |data, mods, handle| {
+            data.world.modifiers_changed(mods_of(mods));
             if state == KeyState::Released {
                 // the release of a key a binding took doesn't reach the app either
                 return if data.input.suppressed_keys.remove(&keycode.raw()) {

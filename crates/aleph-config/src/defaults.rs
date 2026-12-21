@@ -48,6 +48,7 @@ pub fn bindings() -> BTreeMap<KeyCombo, Bind> {
         ("mod+c", "center"),
         ("mod+r", "mode resize"),
         ("alt+Tab", "focus-last"),
+        ("alt+shift+Tab", "focus-last prev"),
     ];
     let desktops: Vec<(String, String)> = (1..=9)
         .flat_map(|n| {

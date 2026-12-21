@@ -31,8 +31,20 @@ impl World {
         if repeat && !bind.repeat {
             return Some(false);
         }
+        self.binding_mods = Some(mods);
         let _ = self.dispatch(&bind.action);
+        self.binding_mods = None;
         Some(bind.repeat)
+    }
+
+    /// The modifiers held changed: letting go of the ones a window cycle started with
+    /// settles on the window it reached.
+    pub fn modifiers_changed(&mut self, mods: Mods) {
+        let Some(c) = &self.cycle else { return };
+        let main = if c.mods.without(Mods::SHIFT) == Mods::NONE { c.mods } else { c.mods.without(Mods::SHIFT) };
+        if !mods.contains(main) {
+            self.end_cycle();
+        }
     }
 
     /// The mouse binding for a button, scroll or gesture with these modifiers, the pointer
@@ -122,7 +134,7 @@ impl World {
             Action::PowerOffMonitors => self.effects.push(Effect::MonitorsPower(false)),
             Action::PowerOnMonitors => self.effects.push(Effect::MonitorsPower(true)),
             Action::Focus(dir) => self.focus_direction(*dir),
-            Action::FocusLast => self.focus_last(),
+            Action::FocusLast { back } => self.focus_last(*back),
             Action::FocusOutput(r) => {
                 let to = self.resolve_output(need_output()?, r)?;
                 self.focus_output(to);

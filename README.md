@@ -127,7 +127,7 @@ Bound to keys, mouse buttons, or run with `alephwm msg action …`:
 | `spawn CMD` | run a shell command |
 | `close`, `quit`, `reload-config` | close the focused window; leave AlephWM; reload the configuration |
 | `focus left\|right\|up\|down` | the nearest window that way; at the screen's edge, on to the next screen |
-| `focus-last` | the previously focused window |
+| `focus-last [prev]` | the previously focused window; from a binding like Alt+Tab, pressing again while Alt is held goes further back (`prev`: the other way), and letting go of Alt settles there |
 | `focus-output left\|…\|NAME` | another screen |
 | `move DIR [PX]` | nudge the focused window |
 | `resize DW DH [ANCHOR]`, `set-size W H [ANCHOR]` | change its size, keeping `top-left` (default), `center`, `bottom-right`… in place |

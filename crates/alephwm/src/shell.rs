@@ -181,6 +181,7 @@ impl Aleph {
                     Effect::Quit => self.signal.stop(),
                     Effect::ReloadConfig => self.reload_config(),
                     Effect::MonitorsPower(on) => self.monitors_power(on),
+                    Effect::SaveScene { name, scene, windows } => self.save_scene(&name, scene, &windows),
                 }
             }
         }
@@ -239,6 +240,36 @@ impl Aleph {
         let place = self.screen(output).map(|s| (s.region.loc, s.draw));
         if let Some((origin, scale)) = place {
             self.backend.warp_host_cursor(origin, scale, at);
+        }
+    }
+
+    /// Writes `scenes/NAME.toml` next to the configuration (the previous one is kept as
+    /// `NAME.toml.old`), then reloads so the scene can be loaded at once.
+    fn save_scene(&mut self, name: &str, mut scene: aleph_config::SavedScene, windows: &[WindowId]) {
+        for (saved, id) in scene.windows.iter_mut().zip(windows) {
+            if saved.command.is_none()
+                && let Some(pid) = self.world.window(*id).and_then(|w| w.pid)
+                && Some(pid) != self.spawner.x_pid
+            {
+                saved.command = command_line(pid);
+            }
+        }
+        // a window with neither can't be found nor started again
+        scene.windows.retain(|w| w.command.is_some() || !w.app_id.is_empty());
+        let dir = self.config_path.parent().unwrap_or(std::path::Path::new(".")).join("scenes");
+        let path = dir.join(format!("{name}.toml"));
+        let written = std::fs::create_dir_all(&dir).and_then(|()| {
+            if path.exists() {
+                std::fs::rename(&path, path.with_extension("toml.old"))?;
+            }
+            std::fs::write(&path, scene.to_toml())
+        });
+        match written {
+            Ok(()) => {
+                tracing::info!(path = %path.display(), "scene saved");
+                self.reload_config();
+            }
+            Err(e) => tracing::warn!(path = %path.display(), "scene not saved: {e}"),
         }
     }
 
@@ -309,4 +340,19 @@ fn resize_on_the_way(surface: &WlSurface) -> bool {
             .and_then(|d| d.lock().ok().map(|d| d.pending_configures().iter().any(|c| c.state.size.is_some())))
             .unwrap_or(false)
     })
+}
+
+/// A process's command line, quoted for `sh -c`.
+fn command_line(pid: u32) -> Option<String> {
+    let raw = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let words: Vec<String> = raw
+        .split(|b| *b == 0)
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let w = String::from_utf8_lossy(w);
+            let plain = w.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
+            if plain { w.into_owned() } else { format!("'{}'", w.replace('\'', "'\\''")) }
+        })
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }

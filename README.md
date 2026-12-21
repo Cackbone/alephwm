@@ -141,6 +141,7 @@ Bound to keys, mouse buttons, or run with `alephwm msg action …`:
 | `zoom in\|out\|reset\|LEVEL`, `pan DIR [PX]` | move the view |
 | `mode NAME` | enter a binding mode (`mode default` leaves) |
 | `scene load NAME [VAR=VALUE …]`, `scene close NAME` | open a [scene](#scenes); close its windows |
+| `scene save NAME [relative]` | write the focused screen's desktop as a scene |
 | `power-off-monitors`, `power-on-monitors` | screens off until the next input, or back on |
 | `none` | nothing (removes a built-in binding) |
 
@@ -194,6 +195,13 @@ configured gap between them. Without a size, the app picks its own.
   unplugged; an autoloaded scene on a named screen opens again when the screen comes
   back.
 - `scene close NAME` closes the windows the scene opened or took.
+
+`scene save NAME` writes the focused screen's current desktop to `scenes/NAME.toml`:
+the screen, the desktop, the view and each window's place, app id and start command
+(the previous file is kept as `NAME.toml.old`). Loading it puts everything back where
+it was. With `relative`, positions are kept around the view's centre and the scene
+opens on whichever screen and desktop has the focus. The file is plain TOML, ready to
+edit: add names, `beside`, variables.
 
 ## Talking to it
 

@@ -558,3 +558,34 @@ fn a_scene_reuses_open_windows_and_goes_beside_others() {
     assert!(!editor.overlaps(&firefox), "the group went beside the window in the way: {editor:?}");
     assert_eq!(editor.x, firefox.right() + 10.0);
 }
+
+#[test]
+fn saving_a_desktop_writes_a_scene_that_loads_back() {
+    let mut d = Desk::new("");
+    d.w.pointer_motion(d.dp, Point::new(10.0, 10.0));
+    d.run("spawn kitty -1");
+    let launch = match d.w.take_effects().pop() {
+        Some(Effect::Spawn { launch, .. }) => launch,
+        e => panic!("{e:?}"),
+    };
+    let term = d.w.window_created(NewWindow { app_id: "kitty".into(), launch: Some(launch), ..NewWindow::default() });
+    d.w.window_mapped(term, Size::new(600.0, 400.0));
+    d.w.move_window(term, Point::new(100.0, 50.0));
+    d.open("emacs", Rect::new(800.0, 50.0, 500.0, 700.0));
+    d.run("scene save work");
+    let Some(Effect::SaveScene { scene, .. }) = d.w.take_effects().pop() else { panic!("no scene") };
+    let text = scene.to_toml();
+    assert!(text.contains("command = \"kitty -1\""), "{text}");
+    assert!(text.contains("output = \"DP-1\""), "{text}");
+    let dir = std::env::temp_dir().join(format!("alephwm-save-test-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("scenes")).unwrap();
+    std::fs::write(dir.join("config.toml"), "").unwrap();
+    std::fs::write(dir.join("scenes/work.toml"), &text).unwrap();
+    let loaded = Config::load(&dir.join("config.toml"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(loaded.unwrap().scenes["work"].windows.len(), 2, "{text}");
+
+    d.run("scene save near relative");
+    let Some(Effect::SaveScene { scene, .. }) = d.w.take_effects().pop() else { panic!("no scene") };
+    assert!(scene.relative && scene.output.is_none());
+}

@@ -595,6 +595,66 @@ impl<'de> Deserialize<'de> for Matcher {
     }
 }
 
+/// A scene written from the windows of a desktop (`scene save`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedScene {
+    /// The screen it opens on: `None` for the focused one.
+    pub output: Option<String>,
+    /// Its desktop: `None` for the screen's current one.
+    pub desktop: Option<u8>,
+    /// Positions are canvas coordinates, or relative to the view's centre.
+    pub relative: bool,
+    /// The view to restore: centre and zoom.
+    pub view: Option<([f64; 2], f64)>,
+    pub windows: Vec<SavedWindow>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedWindow {
+    pub app_id: String,
+    pub command: Option<String>,
+    pub rect: [f64; 4],
+}
+
+impl SavedScene {
+    /// The scene file's text.
+    pub fn to_toml(&self) -> String {
+        use toml::Value;
+        let round = |v: f64| Value::Integer(v.round() as i64);
+        let mut t = toml::Table::new();
+        if let Some(o) = &self.output {
+            t.insert("output".into(), Value::String(o.clone()));
+        }
+        if let Some(d) = self.desktop {
+            t.insert("desktop".into(), Value::Integer(d.into()));
+        }
+        t.insert("anchor".into(), Value::String(if self.relative { "view" } else { "canvas" }.into()));
+        if let Some((center, zoom)) = self.view {
+            let mut v = toml::Table::new();
+            v.insert("center".into(), Value::Array(center.iter().map(|c| round(*c)).collect()));
+            v.insert("zoom".into(), Value::Float((zoom * 1000.0).round() / 1000.0));
+            t.insert("view".into(), Value::Table(v));
+        }
+        let windows = self
+            .windows
+            .iter()
+            .map(|w| {
+                let mut x = toml::Table::new();
+                if !w.app_id.is_empty() {
+                    x.insert("app_id".into(), Value::String(w.app_id.clone()));
+                }
+                if let Some(c) = &w.command {
+                    x.insert("command".into(), Value::String(c.clone()));
+                }
+                x.insert("rect".into(), Value::Array(w.rect.iter().map(|v| round(*v)).collect()));
+                Value::Table(x)
+            })
+            .collect();
+        t.insert("window".into(), Value::Array(windows));
+        toml::to_string(&t).expect("a table of plain values")
+    }
+}
+
 /// Properties set on matching windows. Later rules override earlier ones, field by field.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]

@@ -146,9 +146,16 @@ impl World {
             }
             let Some(command) = &slot.command else { continue };
             let launch = LaunchId(self.alloc());
-            self.launches.push(PendingLaunch { id: launch, desktop: (owner, number), at: self.now, slot: Some(at) });
+            let command = expand(command, vars);
+            self.launches.push(PendingLaunch {
+                id: launch,
+                desktop: (owner, number),
+                at: self.now,
+                slot: Some(at),
+                command: command.clone(),
+            });
             self.instance_mut(id).expect("just added").slots[index].launch = Some(launch);
-            self.effects.push(Effect::Spawn { command: expand(command, vars), launch });
+            self.effects.push(Effect::Spawn { command, launch });
         }
         // windows reused are placed now, in order (a window beside another follows it)
         for index in 0..scene.windows.len() {
@@ -197,6 +204,44 @@ impl World {
                 self.launches.retain(|p| p.id != l);
             }
         }
+        Ok(())
+    }
+
+    /// `scene save NAME`: the subject screen's current desktop as a scene, for the
+    /// compositor to write (it fills in the commands it can find).
+    pub(super) fn save_scene(&mut self, name: &str, relative: bool, subject: Option<OutputId>) -> Result<(), String> {
+        let output = subject.ok_or("no screen")?;
+        let o = self.output(output).ok_or("no screen")?;
+        let desktop = o.current;
+        let connector = o.identity.connector.clone();
+        let d = self.desktops.get(&desktop).ok_or("no desktop")?;
+        let view = d.view;
+        let origin = if relative { view.center } else { Point::default() };
+        let mut windows = Vec::new();
+        let mut ids = Vec::new();
+        for w in d.stack.iter().filter_map(|w| self.windows.get(w)) {
+            if !w.mapped || w.parent.is_some() || (w.app_id.is_empty() && w.command.is_none() && w.pid.is_none()) {
+                continue;
+            }
+            let r = w.rect;
+            windows.push(aleph_config::SavedWindow {
+                app_id: w.app_id.clone(),
+                command: w.command.clone(),
+                rect: [r.x - origin.x, r.y - origin.y, r.w, r.h],
+            });
+            ids.push(w.id);
+        }
+        if windows.is_empty() {
+            return Err("nothing to save: the desktop has no windows".into());
+        }
+        let scene = aleph_config::SavedScene {
+            output: (!relative).then_some(connector),
+            desktop: (!relative).then_some(d.number),
+            relative,
+            view: (!relative).then_some(([view.center.x, view.center.y], view.zoom)),
+            windows,
+        };
+        self.effects.push(Effect::SaveScene { name: name.to_string(), scene, windows: ids });
         Ok(())
     }
 

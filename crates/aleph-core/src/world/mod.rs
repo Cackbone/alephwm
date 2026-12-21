@@ -51,6 +51,13 @@ pub enum Effect {
     },
     Quit,
     ReloadConfig,
+    /// Write a scene file (`scene save`). `windows` are the scene's windows, in order:
+    /// their commands are filled in where the compositor can find them.
+    SaveScene {
+        name: String,
+        scene: aleph_config::SavedScene,
+        windows: Vec<WindowId>,
+    },
     /// Turn the screens on or off.
     MonitorsPower(bool),
 }

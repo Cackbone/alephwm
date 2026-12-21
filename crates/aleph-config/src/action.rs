@@ -147,11 +147,23 @@ pub enum Action {
     Scene(SceneCommand),
 }
 
-/// `scene load NAME [variable=value …]` and `scene close NAME`.
+/// `scene load NAME [variable=value …]`, `scene close NAME` and
+/// `scene save NAME [relative]`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SceneCommand {
-    Load { name: String, vars: Vec<(String, String)> },
-    Close { name: String },
+    Load {
+        name: String,
+        vars: Vec<(String, String)>,
+    },
+    Close {
+        name: String,
+    },
+    /// Writes the focused screen's current desktop as a scene: exactly there, or
+    /// (`relative`) around the view, for wherever it is loaded.
+    Save {
+        name: String,
+        relative: bool,
+    },
 }
 
 /// An action that could not be read.
@@ -309,7 +321,18 @@ impl FromStr for Action {
                     Ok(Action::Scene(SceneCommand::Load { name: name.to_string(), vars }))
                 }
                 ["close", name] => Ok(Action::Scene(SceneCommand::Close { name: name.to_string() })),
-                _ => err("scene takes `load NAME [variable=value …]` or `close NAME`"),
+                ["save", name, rest @ ..] => {
+                    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                        return err(format!("scene save: `{name}` must be letters, digits, - and _"));
+                    }
+                    let relative = match rest {
+                        [] => false,
+                        ["relative"] => true,
+                        _ => return err("scene save takes `NAME [relative]`"),
+                    };
+                    Ok(Action::Scene(SceneCommand::Save { name: name.to_string(), relative }))
+                }
+                _ => err("scene takes `load NAME [variable=value …]`, `close NAME` or `save NAME [relative]`"),
             },
             "" => err("empty action"),
             other => err(format!("unknown action `{other}`")),
@@ -378,6 +401,9 @@ impl fmt::Display for Action {
                 Ok(())
             }
             Action::Scene(SceneCommand::Close { name }) => write!(f, "scene close {name}"),
+            Action::Scene(SceneCommand::Save { name, relative }) => {
+                write!(f, "scene save {name}{}", if *relative { " relative" } else { "" })
+            }
         }
     }
 }

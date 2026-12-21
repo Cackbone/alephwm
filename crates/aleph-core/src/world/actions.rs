@@ -108,6 +108,7 @@ impl World {
                         desktop: (d.owner, d.number),
                         at: self.now,
                         slot: None,
+                        command: command.clone(),
                     });
                 }
                 self.effects.push(Effect::Spawn { command: command.clone(), launch });
@@ -199,6 +200,7 @@ impl World {
             }
             Action::Scene(SceneCommand::Load { name, vars }) => self.load_scene(name, vars, output)?,
             Action::Scene(SceneCommand::Close { name }) => self.close_scene(name)?,
+            Action::Scene(SceneCommand::Save { name, relative }) => self.save_scene(name, *relative, output)?,
             Action::Mode(name) => {
                 if name != DEFAULT_MODE && !self.binds.has_mode(name) {
                     return Err(format!("no mode named {name}"));

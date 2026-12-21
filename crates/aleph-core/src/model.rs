@@ -221,6 +221,8 @@ pub struct Window {
     pub app_id: String,
     pub title: String,
     pub pid: Option<u32>,
+    /// The command it was started with, when it came from a launch.
+    pub command: Option<String>,
     pub home: Home,
     /// Top-left corner and size, in its home's coordinates. Before the first map only the
     /// size may be meaningful.
@@ -268,11 +270,12 @@ pub struct NewWindow {
 }
 
 /// A `spawn` whose window hasn't appeared yet.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct PendingLaunch {
     pub id: LaunchId,
     pub desktop: (OutputId, u8),
     pub at: Duration,
     /// The scene window it opens, if any.
     pub slot: Option<SlotRef>,
+    pub command: String,
 }

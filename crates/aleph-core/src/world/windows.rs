@@ -15,7 +15,9 @@ impl World {
         let id = WindowId(self.alloc());
         let props = WindowProps::from_rules(&self.config.window_rules, &new.app_id, &new.title);
         let home = self.home_for(&new, &props);
-        let slot = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l)).and_then(|p| p.slot);
+        let from = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l));
+        let slot = from.and_then(|p| p.slot);
+        let command = from.map(|p| p.command.clone());
         if let Some(l) = new.launch {
             self.launches.retain(|p| p.id != l);
         }
@@ -27,6 +29,7 @@ impl World {
                 app_id: new.app_id,
                 title: new.title,
                 pid: new.pid,
+                command: None,
                 home,
                 rect: Rect::from_origin_size(Point::default(), size),
                 mapped: false,
@@ -43,6 +46,7 @@ impl World {
                 scene: None,
             },
         );
+        self.windows.get_mut(&id).expect("just added").command = command;
         if let Some(slot) = slot {
             self.attach_slot(id, slot);
         }
@@ -69,10 +73,13 @@ impl World {
         };
         let props = w.props.clone();
         let home = self.home_for(&new, &props);
-        let slot = self.launches.iter().find(|p| p.id == launch).and_then(|p| p.slot);
+        let from = self.launches.iter().find(|p| p.id == launch);
+        let slot = from.and_then(|p| p.slot);
+        let command = from.map(|p| p.command.clone());
         self.launches.retain(|p| p.id != launch);
         if let Some(w) = self.windows.get_mut(&id) {
             w.home = home;
+            w.command = command;
         }
         if let Some(slot) = slot {
             self.attach_slot(id, slot);
@@ -83,7 +90,7 @@ impl World {
     }
 
     fn home_for(&mut self, new: &NewWindow, props: &WindowProps) -> Home {
-        let from_launch = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l).copied());
+        let from_launch = new.launch.and_then(|l| self.launches.iter().find(|p| p.id == l).cloned());
         let rule_output =
             props.output.as_deref().and_then(|name| self.output_by_name(name)).filter(|o| o.connected()).map(|o| o.id);
         let parent_home = new.parent.and_then(|p| self.windows.get(&p)).map(|p| p.home);

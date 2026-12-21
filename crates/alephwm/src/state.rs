@@ -187,6 +187,7 @@ pub struct Aleph {
     pub image_copy_capture_state: ImageCopyCaptureState,
     pub capture: crate::capture::CaptureState,
     pub toplevels: crate::toplevels::ToplevelsState,
+    pub screencopy: crate::screencopy::ScreencopyState,
     pub workspaces: crate::workspaces::WorkspacesState,
     pub seat: Seat<Aleph>,
 }
@@ -226,6 +227,7 @@ impl Aleph {
         let output_capture_source_state = OutputCaptureSourceState::new::<Aleph>(&dh);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Aleph>(&dh);
         let toplevels = crate::toplevels::ToplevelsState::new(&dh);
+        let screencopy = crate::screencopy::ScreencopyState::new(&dh);
         let workspaces = crate::workspaces::WorkspacesState::new(&dh);
 
         let mut seat_state = SeatState::new();
@@ -315,6 +317,7 @@ impl Aleph {
             image_copy_capture_state,
             capture: Default::default(),
             toplevels,
+            screencopy,
             workspaces,
             seat,
         })

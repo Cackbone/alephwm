@@ -1,5 +1,5 @@
-//! Screen capture (ext-image-copy-capture, with outputs as sources): grim, wf-recorder and
-//! the screencast portal. A capture is the screen as drawn, zoom and view included, into a
+//! Screen capture (ext-image-copy-capture, with outputs as sources): grim and the
+//! screencast portal. Older tools use wlr-screencopy (screencopy.rs), drawn the same way. A capture is the screen as drawn, zoom and view included, into a
 //! client's shared-memory buffer. A session's first frame is taken at once; the next ones
 //! when the screens are drawn again, so a still screen sends no frames.
 
@@ -14,7 +14,7 @@ use smithay::backend::renderer::gles::GlesTexture;
 use smithay::backend::renderer::{Bind, ExportMem, Offscreen};
 use smithay::output::{Output, WeakOutput};
 use smithay::reexports::wayland_server::protocol::{wl_buffer::WlBuffer, wl_shm};
-use smithay::utils::{Clock, Monotonic, Rectangle, Transform};
+use smithay::utils::{Clock, Monotonic, Physical, Rectangle, Transform};
 use smithay::wayland::image_capture_source::{
     ImageCaptureSource, ImageCaptureSourceHandler, OutputCaptureSourceHandler, OutputCaptureSourceState,
 };
@@ -99,6 +99,7 @@ impl Aleph {
         for (session, frame) in std::mem::take(&mut self.capture.waiting) {
             self.capture_frame(&session, frame);
         }
+        self.screencopy_after_frame();
     }
 
     fn capture_frame(&mut self, session: &SessionRef, frame: Frame) {
@@ -117,7 +118,8 @@ impl Aleph {
             frame.fail(CaptureFailureReason::BufferConstraints);
             return;
         }
-        match self.render_capture(index, &frame.buffer(), session.draw_cursor()) {
+        let whole = Rectangle::from_size(size);
+        match self.render_capture(index, whole, &frame.buffer(), session.draw_cursor()) {
             Ok(()) => {
                 let now: Duration = Clock::<Monotonic>::new().now().into();
                 frame.success(Transform::Normal, None, now);
@@ -129,13 +131,20 @@ impl Aleph {
         }
     }
 
-    /// Draws screen `index` as it is shown into a client's shared-memory buffer.
-    fn render_capture(&mut self, index: usize, buffer: &WlBuffer, draw_cursor: bool) -> Result<(), String> {
+    /// Draws part of screen `index` as it is shown into a client's shared-memory buffer.
+    /// `rect` is in the screen's pixels, from its top left corner.
+    pub fn render_capture(
+        &mut self,
+        index: usize,
+        rect: Rectangle<i32, Physical>,
+        buffer: &WlBuffer,
+        draw_cursor: bool,
+    ) -> Result<(), String> {
         let scene =
             SceneRef { world: &self.world, windows: &self.windows, screens: &self.screens, cursor: &self.cursor };
-        let region = scene.screens[index].region;
+        let origin = scene.screens[index].region.loc + rect.loc;
         let renderer = self.backend.renderer();
-        let buffer_size = region.size.to_logical(1).to_buffer(1, Transform::Normal);
+        let buffer_size = rect.size.to_logical(1).to_buffer(1, Transform::Normal);
         let mut texture: GlesTexture =
             renderer.create_buffer(Fourcc::Abgr8888, buffer_size).map_err(|e| e.to_string())?;
         let mut fb = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
@@ -143,19 +152,19 @@ impl Aleph {
             .elements(renderer, index)
             .into_iter()
             .filter(|e| draw_cursor || e.kind() != Kind::Cursor)
-            .map(|e| RelocateRenderElement::from_element(e, (-region.loc.x, -region.loc.y), Relocate::Relative))
+            .map(|e| RelocateRenderElement::from_element(e, (-origin.x, -origin.y), Relocate::Relative))
             .collect();
-        let mut damage = OutputDamageTracker::new(region.size, 1.0, Transform::Normal);
+        let mut damage = OutputDamageTracker::new(rect.size, 1.0, Transform::Normal);
         damage.render_output(renderer, &mut fb, 0, &elements, [0.0, 0.0, 0.0, 1.0]).map_err(|e| format!("{e:?}"))?;
         let mapping = renderer
             .copy_framebuffer(&fb, Rectangle::from_size(buffer_size), Fourcc::Abgr8888)
             .map_err(|e| e.to_string())?;
         let rgba = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
-        let (w, h) = (region.size.w as usize, region.size.h as usize);
+        let (w, h) = (rect.size.w as usize, rect.size.h as usize);
         smithay::wayland::shm::with_buffer_contents_mut(buffer, |ptr, len, data| {
             let (offset, stride) = (data.offset as usize, data.stride as usize);
             if data.width as usize != w || data.height as usize != h || offset + stride * h > len {
-                return Err("buffer doesn't match the screen".to_string());
+                return Err("the buffer doesn't match the captured area".to_string());
             }
             // SAFETY: the pool is `len` bytes long and the rows written stay inside it
             let out = unsafe { std::slice::from_raw_parts_mut(ptr, len) };

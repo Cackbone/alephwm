@@ -12,6 +12,7 @@ mod lock;
 mod msg;
 mod nested;
 mod render;
+mod screencopy;
 mod session;
 mod shell;
 mod spawn;

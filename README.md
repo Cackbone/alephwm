@@ -41,9 +41,13 @@ Started from a text console (Ctrl+Alt+F3, log in, run `alephwm`), AlephWM drives
 screens itself. Ctrl+Alt+F1…F12 switch to another console and back. Logs also go to
 `~/.local/state/alephwm/alephwm.log` (the previous run's in `alephwm.log.old`).
 
-As a login session, install `resources/alephwm.desktop` in `/usr/share/wayland-sessions/`;
-it runs `alephwm --session`, which also tells D-Bus services and systemd user units about
-the session (`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=alephwm`, …).
+As a login session, install `resources/alephwm-session` in `/usr/local/bin/` and
+`resources/alephwm.desktop` in `/usr/share/wayland-sessions/`. The wrapper goes through a
+login shell for the usual environment, then runs `alephwm --session`, which also tells
+D-Bus services and systemd user units about the session (`WAYLAND_DISPLAY`,
+`XDG_CURRENT_DESKTOP=alephwm`, …).
+`resources/alephwm-portals.conf` picks the desktop portals (screen sharing through
+xdg-desktop-portal-wlr); install it in `/usr/share/xdg-desktop-portal/`.
 
 Screens are set up from `[[output]]` sections, matched by connector name (`DP-1`,
 `HDMI-A-2`, `eDP-1`, as the kernel names them):

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=AlephWM
 Comment=A keyboard-driven Wayland compositor with a zoomable infinite canvas per screen
-Exec=alephwm --session
+Exec=alephwm-session
 Type=Application
 DesktopNames=alephwm

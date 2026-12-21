@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts AlephWM as a login session (from a display manager): through a login shell
+# first, so the session gets the same environment as a console login (PATH from
+# ~/.profile and the like), then `alephwm --session`, which tells D-Bus services and
+# systemd user units where the session's display is.
+if [ -z "$ALEPHWM_SESSION_WRAPPED" ]; then
+    export ALEPHWM_SESSION_WRAPPED=1
+    exec "${SHELL:-/bin/sh}" -l -c 'exec "$0" "$@"' "$0" "$@"
+fi
+unset ALEPHWM_SESSION_WRAPPED
+exec alephwm --session "$@"

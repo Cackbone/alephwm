@@ -391,16 +391,16 @@ fn new_windows_turn_around_the_others_in_a_spiral() {
     let first = open(&mut d.w, 800.0, 600.0);
     assert_eq!(first.center(), Point::new(0.0, 0.0));
     let right = open(&mut d.w, 400.0, 300.0);
-    assert_eq!((right.x, right.center().y), (first.right() + 14.0, 0.0));
+    assert_eq!((right.x, right.y), (first.right() + 14.0, first.y));
     let below = open(&mut d.w, 500.0, 200.0);
     let group = crate::layout::bounding_box(&[first, right]).unwrap();
-    assert_eq!((below.y, below.center().x), (group.bottom() + 14.0, group.center().x));
+    assert_eq!((below.y, below.right()), (group.bottom() + 14.0, group.right()));
     let left = open(&mut d.w, 300.0, 300.0);
     let group = crate::layout::bounding_box(&[first, right, below]).unwrap();
-    assert_eq!((left.right(), left.center().y), (group.x - 14.0, group.center().y));
+    assert_eq!((left.right(), left.bottom()), (group.x - 14.0, group.bottom()));
     let above = open(&mut d.w, 300.0, 100.0);
     let group = crate::layout::bounding_box(&[first, right, below, left]).unwrap();
-    assert_eq!((above.bottom(), above.center().x), (group.y - 14.0, group.center().x));
+    assert_eq!((above.bottom(), above.x), (group.y - 14.0, group.x));
     // a dialog opens over its window, outside the spiral
     let parent = d.w.focused().unwrap();
     let dialog = d.w.window_created(NewWindow { parent: Some(parent), ..NewWindow::default() });
@@ -408,5 +408,5 @@ fn new_windows_turn_around_the_others_in_a_spiral() {
     assert_eq!(d.w.window(dialog).unwrap().rect.center(), above.center());
     let next = open(&mut d.w, 100.0, 100.0);
     let group = crate::layout::bounding_box(&[first, right, below, left, above]).unwrap();
-    assert_eq!(next.x, group.right() + 14.0);
+    assert_eq!((next.x, next.y), (group.right() + 14.0, group.y));
 }

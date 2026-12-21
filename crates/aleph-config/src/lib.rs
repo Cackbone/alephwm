@@ -223,8 +223,9 @@ impl Default for Focus {
 #[serde(rename_all = "kebab-case")]
 pub enum Placement {
     /// Around the desktop's windows, turning clockwise like the squares of a golden
-    /// spiral: right of them, below, left, above, each centred on that side; the first at
-    /// the centre of the canvas. Dialogs open over the window they belong to.
+    /// spiral: right of them (tops level), below (right edges lined up), left (bottoms
+    /// level), above (left edges lined up); the first at the centre of the canvas. Dialogs
+    /// open over the window they belong to.
     Spiral,
     /// Beside the focused window when it is in view, without overlapping others.
     NearFocus,

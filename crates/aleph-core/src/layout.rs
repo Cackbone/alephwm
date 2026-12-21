@@ -37,18 +37,19 @@ fn beside(a: &Rect, size: Size, gap: f64) -> [Rect; 4] {
 }
 
 /// Where a window of `size` goes in a spiral around `group` (the desktop's windows): on
-/// side `turn % 4` of their bounding box (right, below, left, above), centred on it, `gap`
-/// away. With no group, at the centre of the canvas.
+/// side `turn % 4` of their bounding box, `gap` away, from the corner where the previous
+/// turn ended, as the squares of a golden spiral: right (tops level), below (right edges
+/// lined up), left (bottoms level), above (left edges lined up). With no group, at the
+/// centre of the canvas.
 pub fn place_in_spiral(size: Size, group: &[Rect], turn: usize, gap: f64) -> Point {
     let Some(b) = bounding_box(group) else {
         return Rect::centered(Point::new(0.0, 0.0), size).origin();
     };
-    let c = b.center();
     match turn % 4 {
-        0 => Point::new(b.right() + gap, c.y - size.h / 2.0),
-        1 => Point::new(c.x - size.w / 2.0, b.bottom() + gap),
-        2 => Point::new(b.x - gap - size.w, c.y - size.h / 2.0),
-        _ => Point::new(c.x - size.w / 2.0, b.y - gap - size.h),
+        0 => Point::new(b.right() + gap, b.y),
+        1 => Point::new(b.right() - size.w, b.bottom() + gap),
+        2 => Point::new(b.x - gap - size.w, b.bottom() - size.h),
+        _ => Point::new(b.x, b.y - gap - size.h),
     }
 }
 

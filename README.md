@@ -23,6 +23,24 @@ closing.
 | `aleph-ipc` | Messages exchanged over the IPC socket, and a client |
 | `alephwm` | The compositor and its command line |
 
+## Installing
+
+- **Arch Linux:** the AUR package `alephwm-git` (its `PKGBUILD` is in
+  `packaging/aur/alephwm-git/`) builds the latest commit and installs the login session.
+- **Nix:** `nix run github:Cackbone/alephwm` tries it. On NixOS, add the flake as an input
+  and enable its module, which also lists AlephWM at the login screen:
+
+  ```nix
+  # flake.nix: inputs.alephwm.url = "github:Cackbone/alephwm";
+  imports = [ inputs.alephwm.nixosModules.default ];
+  programs.alephwm.enable = true;
+  ```
+
+- **Binaries:** each release has a Linux build (built on Arch Linux, so it needs the
+  same library versions): `alephwm` goes in `/usr/local/bin`, and
+  `sudo resources/install.sh` adds the login session.
+- **From source:** below.
+
 ## Building and trying it
 
 ```sh

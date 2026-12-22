@@ -1,0 +1,83 @@
+# Builds AlephWM on every push: a Linux binary (in Arch Linux, whose library versions it
+# then needs) and the Nix flake. Pushing a tag v* publishes the binary as a GitHub release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux binary
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Dependencies
+        run: >
+          pacman -Syu --noconfirm --needed git rust
+          libdisplay-info libinput libxkbcommon mesa seatd systemd-libs libglvnd wayland
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build
+        run: cargo build --release --locked --package alephwm
+      - name: Package
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version=${GITHUB_REF_NAME#v}; else version="$version-${GITHUB_SHA::7}"; fi
+          dir="alephwm-$version-$(uname -m)-linux"
+          mkdir -p "$dir/resources" "$dir/examples"
+          install -m755 target/release/alephwm "$dir/"
+          install -m755 resources/alephwm-session resources/install.sh resources/share-chooser.sh "$dir/resources/"
+          install -m644 resources/alephwm.desktop resources/alephwm-portals.conf "$dir/resources/"
+          install -m644 examples/*.toml "$dir/examples/"
+          install -m644 README.md LICENSE "$dir/"
+          tar -czf "$dir.tar.gz" "$dir"
+          sha256sum "$dir.tar.gz" > "$dir.tar.gz.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-binary
+          path: alephwm-*.tar.gz*
+
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Build
+        run: nix build --print-build-logs .#alephwm
+      - name: Check
+        run: nix flake check --print-build-logs
+      - name: Lock file
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flake-lock
+          path: flake.lock
+          if-no-files-found: ignore
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [linux, nix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-binary
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" alephwm-*.tar.gz*
+          --repo "$GITHUB_REPOSITORY" --title "AlephWM ${GITHUB_REF_NAME#v}" --generate-notes

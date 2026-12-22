@@ -1,0 +1,77 @@
+# Maintainer: Cackbone <https://github.com/Cackbone>
+# The AUR package alephwm-git: AlephWM built from the latest commit of its main branch.
+
+pkgname=alephwm-git
+_pkgname=alephwm
+pkgver=0.1.0.r48.ge2298ca
+pkgrel=1
+pkgdesc='Wayland compositor where every screen is an infinite, zoomable canvas, driven with i3-style keys'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Cackbone/alephwm'
+license=('GPL-3.0-or-later')
+depends=(
+  'glibc'
+  'libgcc'
+  'libdisplay-info'
+  'libinput'
+  'libxkbcommon'
+  'mesa'
+  'seatd'
+  'systemd-libs'
+  # loaded at run time: EGL, and Wayland to run in a window of another session
+  'libglvnd'
+  'wayland'
+)
+makedepends=('cargo' 'git')
+optdepends=(
+  'xwayland-satellite: X11 apps'
+  'xdg-desktop-portal-wlr: screenshots and screen sharing for apps'
+  'xdg-desktop-portal-gtk: file dialogs and the other desktop portals'
+  'slurp: pick a window or screen to share (/usr/share/alephwm/share-chooser.sh)'
+  'jq: pick a window or screen to share'
+  'grim: screenshots'
+)
+provides=('alephwm')
+conflicts=('alephwm')
+source=('git+https://github.com/Cackbone/alephwm.git')
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # no build paths in the binary (generated sources name them in panic messages)
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+  cargo build --frozen --release --package alephwm
+}
+
+check() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd "$_pkgname"
+  install -Dm755 target/release/alephwm "$pkgdir/usr/bin/alephwm"
+  install -Dm755 resources/alephwm-session "$pkgdir/usr/bin/alephwm-session"
+  install -Dm644 resources/alephwm.desktop "$pkgdir/usr/share/wayland-sessions/alephwm.desktop"
+  install -Dm644 resources/alephwm-portals.conf "$pkgdir/usr/share/xdg-desktop-portal/alephwm-portals.conf"
+  install -Dm755 resources/share-chooser.sh "$pkgdir/usr/share/alephwm/share-chooser.sh"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/alephwm/README.md"
+  install -Dm644 examples/*.toml -t "$pkgdir/usr/share/doc/alephwm/examples"
+}

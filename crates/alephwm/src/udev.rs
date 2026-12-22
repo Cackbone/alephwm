@@ -39,7 +39,6 @@ use smithay::reexports::input::{self as libinput, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_server::Display;
 use smithay::utils::{DeviceFd, Point, Rectangle, Transform};
-use smithay_drm_extras::display_info;
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use aleph_config::MouseInput;
@@ -222,13 +221,9 @@ impl Aleph {
         let name = format!("{}-{}", connector.interface().as_str(), connector.interface_id());
         let wanted = self.config().outputs.iter().find(|o| o.name == name).cloned();
         let Backend::Udev(u) = &mut self.backend else { return };
-        let info = display_info::for_connector(u.outputs.device(), connector.handle());
-        let identity = OutputIdentity {
-            connector: name.clone(),
-            make: info.as_ref().and_then(|i| i.make()).unwrap_or_default(),
-            model: info.as_ref().and_then(|i| i.model()).unwrap_or_default(),
-            serial: info.as_ref().and_then(|i| i.serial()).unwrap_or_default(),
-        };
+        let info = crate::edid::for_connector(u.outputs.device(), connector.handle()).unwrap_or_default();
+        let identity =
+            OutputIdentity { connector: name.clone(), make: info.make, model: info.model, serial: info.serial };
         let Some(mode) = pick_mode(&connector, wanted.as_ref().and_then(|w| w.mode.as_deref())) else {
             tracing::warn!(screen = name, "no usable mode");
             return;

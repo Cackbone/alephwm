@@ -45,6 +45,8 @@ features = [
 [workspace.dependencies.smithay-drm-extras]
 git = "https://github.com/Smithay/smithay.git"
 rev = "ac5991ed2ac4280bf2af99003f21279dc7a9275f"
+# the EDID is read by alephwm itself (edid.rs), with no system library for it
+default-features = false
 
 [profile.release]
 debug = "line-tables-only"

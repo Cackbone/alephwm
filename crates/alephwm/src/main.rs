@@ -3,6 +3,7 @@
 mod backend;
 mod capture;
 mod cursor;
+mod edid;
 mod handlers;
 mod headless;
 mod idle;

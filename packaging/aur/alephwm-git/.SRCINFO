@@ -10,7 +10,6 @@ pkgbase = alephwm-git
 	makedepends = git
 	depends = glibc
 	depends = libgcc
-	depends = libdisplay-info
 	depends = libinput
 	depends = libxkbcommon
 	depends = mesa

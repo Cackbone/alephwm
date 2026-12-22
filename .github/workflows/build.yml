@@ -21,7 +21,7 @@ jobs:
       - name: Dependencies
         run: >
           pacman -Syu --noconfirm --needed git rust
-          libdisplay-info libinput libxkbcommon mesa seatd systemd-libs libglvnd wayland
+          libinput libxkbcommon mesa seatd systemd-libs libglvnd wayland
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - name: Test

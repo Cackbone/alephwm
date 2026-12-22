@@ -2,7 +2,6 @@
   lib,
   rustPlatform,
   pkg-config,
-  libdisplay-info,
   libgbm,
   libglvnd,
   libinput,
@@ -47,7 +46,6 @@ rustPlatform.buildRustPackage {
   nativeBuildInputs = [ pkg-config ];
 
   buildInputs = [
-    libdisplay-info
     libgbm
     libinput
     libxkbcommon

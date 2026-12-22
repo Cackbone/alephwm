@@ -70,11 +70,17 @@ impl World {
             Home::Desktop(d) => self.is_shown(d),
             Home::Pinned(o) => self.output(o).is_some_and(Output::connected),
         };
+        let output = self.window_output(id);
+        let on_screen = output.filter(|_| visible).and_then(|o| {
+            let layout = self.output(o)?.layout;
+            let v = self.visible_windows(o).into_iter().find(|v| v.window == id)?;
+            Some([layout.x + v.rect.x, layout.y + v.rect.y, v.rect.w, v.rect.h])
+        });
         Some(WindowInfo {
             id: id.0,
             app_id: w.app_id.clone(),
             title: w.title.clone(),
-            output: self.window_output(id).and_then(|o| self.output(o)).map(|o| o.name().to_string()),
+            output: output.and_then(|o| self.output(o)).map(|o| o.name().to_string()),
             desktop: desktop.map(|d| d.0),
             rect: w.rect.to_array(),
             focused: self.focus == Some(id),
@@ -82,6 +88,8 @@ impl World {
             pinned: matches!(w.home, Home::Pinned(_)),
             fullscreen: desktop.and_then(|d| self.desktops.get(&d)).is_some_and(|d| d.fullscreen == Some(id)),
             visible,
+            on_screen,
+            identifier: None,
         })
     }
 

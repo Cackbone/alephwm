@@ -48,6 +48,7 @@ impl Aleph {
             self.refresh_toplevels();
             self.refresh_workspaces();
         }
+        self.capture_windows();
         self.world.advance(self.start.elapsed());
         self.apply_effects();
         self.spawner.reap();

@@ -312,6 +312,14 @@ pub struct WindowInfo {
     pub fullscreen: bool,
     /// Visible on a screen right now.
     pub visible: bool,
+    /// Where it shows right now (top-left corner and size, in the screens' layout
+    /// coordinates, as screenshot tools like `slurp` use them); `None` when not visible.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_screen: Option<[f64; 4]>,
+    /// Its `ext-foreign-toplevel-list` identifier, which capture tools take to capture just
+    /// this window (`grim -T`, the screen-sharing portal's `Window: <identifier>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
 }
 
 /// A binding, for cheat sheets.

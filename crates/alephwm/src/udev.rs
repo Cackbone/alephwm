@@ -750,7 +750,12 @@ fn set_session_env() {
 /// this session's display is.
 fn export_session_env(state: &Aleph) {
     let mut env = state.child_env();
-    for key in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE"] {
+    // the login PATH too, so services started for the session find the user's programs
+    // (a screen-sharing chooser calling `alephwm`, say)
+    for key in ["PATH", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE"] {
+        if env.iter().any(|(k, _)| k == key) {
+            continue;
+        }
         if let Ok(v) = std::env::var(key) {
             env.push((key.into(), v));
         }

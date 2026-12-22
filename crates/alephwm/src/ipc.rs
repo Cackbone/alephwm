@@ -223,9 +223,9 @@ impl Aleph {
                 }),
                 false,
             ),
-            Request::State => (Reply::Ok(Response::State(self.world.snapshot())), false),
+            Request::State => (Reply::Ok(Response::State(self.snapshot())), false),
             Request::Focused => {
-                let info = self.world.focused().and_then(|id| self.world.window_info(id));
+                let info = self.world.focused().and_then(|id| self.window_info(id));
                 (Reply::Ok(Response::Focused(info)), false)
             }
             Request::Binds => (Reply::Ok(Response::Binds(self.world.bind_infos())), false),
@@ -257,7 +257,7 @@ impl Aleph {
             }
             Request::FocusWindow { window } => (done(self.world.focus_window(WindowId(window))), false),
             Request::Subscribe { events } => {
-                let snapshot = Event::Snapshot(self.world.snapshot());
+                let snapshot = Event::Snapshot(self.snapshot());
                 if let Some(c) = self.ipc.as_mut().and_then(|i| i.clients.iter_mut().find(|c| c.id == client)) {
                     c.subscribed = Some(events);
                     if let Ok(mut reply) = serde_json::to_string(&Reply::Ok(Response::Subscribed)) {

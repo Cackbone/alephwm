@@ -24,10 +24,11 @@ use smithay::utils::{Logical, Physical, Point, Rectangle};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufState};
+use smithay::wayland::foreign_toplevel_list::ForeignToplevelListState;
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::idle_inhibit::IdleInhibitManagerState;
 use smithay::wayland::idle_notify::IdleNotifierState;
-use smithay::wayland::image_capture_source::OutputCaptureSourceState;
+use smithay::wayland::image_capture_source::{OutputCaptureSourceState, ToplevelCaptureSourceState};
 use smithay::wayland::image_copy_capture::ImageCopyCaptureState;
 use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState;
 use smithay::wayland::output::OutputManagerState;
@@ -203,6 +204,10 @@ pub struct Aleph {
     #[allow(dead_code)] // holds its protocol global
     pub output_capture_source_state: OutputCaptureSourceState,
     pub image_copy_capture_state: ImageCopyCaptureState,
+    #[allow(dead_code)] // holds its protocol global
+    pub toplevel_capture_source_state: ToplevelCaptureSourceState,
+    /// Windows listed for capture tools (ext-foreign-toplevel-list).
+    pub foreign_toplevel_list: ForeignToplevelListState,
     pub capture: crate::capture::CaptureState,
     pub toplevels: crate::toplevels::ToplevelsState,
     pub screencopy: crate::screencopy::ScreencopyState,
@@ -244,6 +249,8 @@ impl Aleph {
         let idle_inhibit_state = IdleInhibitManagerState::new::<Aleph>(&dh);
         let output_capture_source_state = OutputCaptureSourceState::new::<Aleph>(&dh);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Aleph>(&dh);
+        let toplevel_capture_source_state = ToplevelCaptureSourceState::new::<Aleph>(&dh);
+        let foreign_toplevel_list = ForeignToplevelListState::new::<Aleph>(&dh);
         let toplevels = crate::toplevels::ToplevelsState::new(&dh);
         let screencopy = crate::screencopy::ScreencopyState::new(&dh);
         let workspaces = crate::workspaces::WorkspacesState::new(&dh);
@@ -333,6 +340,8 @@ impl Aleph {
             idle_inhibitors: Vec::new(),
             output_capture_source_state,
             image_copy_capture_state,
+            toplevel_capture_source_state,
+            foreign_toplevel_list,
             capture: Default::default(),
             toplevels,
             screencopy,

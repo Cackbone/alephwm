@@ -10,8 +10,8 @@ at the edge.
 **Status:** early development, not yet a daily driver. It drives real screens (from a
 text console or as a login session), runs in a window inside another Wayland session for
 trying it out, and headless for tests. Lock screens, idle daemons, screenshots, screen
-recording, bar modules for desktops and windows, and scenes (groups of windows opened
-together, each in its place) work. The view and windows animate: opening, moving and
+recording and sharing (whole screens or single windows), bar modules for desktops and
+windows, and scenes (groups of windows opened together, each in its place) work. The view and windows animate: opening, moving and
 closing.
 
 ## Layout
@@ -232,6 +232,21 @@ alephwm msg debug screenshot shot.png
 ```
 
 From outside the session, set `ALEPHWM_SOCKET` if more than one AlephWM is running.
+
+### Capturing a single window
+
+Capture tools can take one window instead of a screen (ext-image-copy-capture with
+ext-foreign-toplevel-list). The window is drawn on its own at its real size wherever it
+is: on another desktop, panned away, zoomed out or covered by others. Each window's
+`identifier` in `alephwm msg state` names it, and `on_screen` says where it shows.
+
+```sh
+grim -T "$(alephwm msg focused | jq -r .focused.identifier)" window.png
+```
+
+For screen sharing (browsers, Discord, OBS through xdg-desktop-portal-wlr),
+`resources/share-chooser.sh` lets you click a window to share just it, or empty space to
+share a whole screen; its header shows the portal setting.
 
 ## Licence
 

@@ -12,6 +12,9 @@ use smithay::reexports::wayland_protocols_wlr::foreign_toplevel::v1::server::{
 };
 use smithay::reexports::wayland_server::backend::{ClientId, GlobalId};
 use smithay::reexports::wayland_server::{Client, DataInit, DisplayHandle, New, Resource};
+use smithay::wayland::foreign_toplevel_list::{
+    ForeignToplevelHandle, ForeignToplevelListHandler, ForeignToplevelListState,
+};
 use smithay::wayland::{Dispatch2, GlobalDispatch2};
 
 use crate::state::Aleph;
@@ -23,6 +26,8 @@ pub struct ToplevelsState {
     global: GlobalId,
     managers: Vec<ZwlrForeignToplevelManagerV1>,
     toplevels: BTreeMap<WindowId, Toplevel>,
+    /// The windows as listed for capture tools.
+    pub listed: BTreeMap<WindowId, ForeignToplevelHandle>,
 }
 
 /// What the clients were last told about a window, and their handles for it.
@@ -43,7 +48,13 @@ struct Toplevel {
 impl ToplevelsState {
     pub fn new(dh: &DisplayHandle) -> ToplevelsState {
         let global = dh.create_global::<Aleph, ZwlrForeignToplevelManagerV1, _>(VERSION, ManagerGlobal);
-        ToplevelsState { global, managers: Vec::new(), toplevels: BTreeMap::new() }
+        ToplevelsState { global, managers: Vec::new(), toplevels: BTreeMap::new(), listed: BTreeMap::new() }
+    }
+}
+
+impl ForeignToplevelListHandler for Aleph {
+    fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
+        &mut self.foreign_toplevel_list
     }
 }
 
@@ -183,8 +194,62 @@ fn send_changes(handle: &ZwlrForeignToplevelHandleV1, old: Option<&Shown>, new: 
 }
 
 impl Aleph {
+    /// The state for IPC clients, with what only the compositor knows: each window's
+    /// identifier for capture tools.
+    pub fn snapshot(&self) -> aleph_ipc::State {
+        let mut state = self.world.snapshot();
+        for w in &mut state.windows {
+            w.identifier = self.toplevels.listed.get(&WindowId(w.id)).map(|h| h.identifier());
+        }
+        state
+    }
+
+    /// One window for IPC clients, with its identifier for capture tools.
+    pub fn window_info(&self, id: WindowId) -> Option<aleph_ipc::WindowInfo> {
+        let mut info = self.world.window_info(id)?;
+        info.identifier = self.toplevels.listed.get(&id).map(|h| h.identifier());
+        Some(info)
+    }
+
+    /// Brings the window list for capture tools (ext-foreign-toplevel-list) up to date.
+    fn refresh_listed(&mut self) {
+        let mut now: BTreeMap<WindowId, (String, String)> = BTreeMap::new();
+        for w in self.world.windows().filter(|w| w.mapped) {
+            now.insert(w.id, (w.title.clone(), w.app_id.clone()));
+        }
+        let gone: Vec<WindowId> = self.toplevels.listed.keys().filter(|id| !now.contains_key(id)).copied().collect();
+        for id in gone {
+            if let Some(h) = self.toplevels.listed.remove(&id) {
+                self.foreign_toplevel_list.remove_toplevel(&h);
+            }
+            self.stop_window_captures(id);
+        }
+        for (id, (title, app_id)) in now {
+            match self.toplevels.listed.get(&id) {
+                Some(h) => {
+                    let changed = h.title() != title || h.app_id() != app_id;
+                    if h.title() != title {
+                        h.send_title(&title);
+                    }
+                    if h.app_id() != app_id {
+                        h.send_app_id(&app_id);
+                    }
+                    if changed {
+                        h.send_done();
+                    }
+                }
+                None => {
+                    let h = self.foreign_toplevel_list.new_toplevel::<Aleph>(&title, &app_id);
+                    h.user_data().insert_if_missing(|| id);
+                    self.toplevels.listed.insert(id, h);
+                }
+            }
+        }
+    }
+
     /// Brings the taskbars' window lists up to date with the windows.
     pub fn refresh_toplevels(&mut self) {
+        self.refresh_listed();
         let focused = self.world.focused();
         let mut now: BTreeMap<WindowId, Shown> = BTreeMap::new();
         for w in self.world.windows().filter(|w| w.mapped) {

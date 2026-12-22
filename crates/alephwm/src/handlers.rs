@@ -72,6 +72,9 @@ impl CompositorHandler for Aleph {
             } else if let Some(win) = self.win_by_surface(&root) {
                 win.window.on_commit();
             }
+            if let Some(id) = self.win_by_surface(&root).map(|w| w.id) {
+                self.window_committed_for_capture(id);
+            }
         }
         self.popup_commit(surface);
         self.layer_commit(surface);

@@ -25,8 +25,9 @@ closing.
 
 ## Installing
 
-- **Arch Linux:** the AUR package `alephwm-git` (its `PKGBUILD` is in
-  `packaging/aur/alephwm-git/`) builds the latest commit and installs the login session.
+- **Arch Linux:** the package `alephwm-git` builds the latest commit and installs the
+  login session. It isn't on the AUR yet; build it from its `PKGBUILD`:
+  `cd packaging/aur/alephwm-git && makepkg -si`.
 - **Nix:** `nix run github:Cackbone/alephwm` tries it. On NixOS, add the flake as an input
   and enable its module, which also lists AlephWM at the login screen:
 

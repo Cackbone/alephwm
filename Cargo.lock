@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "aleph-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aleph-ipc",
  "regex",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "aleph-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aleph-config",
  "aleph-ipc",
@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "aleph-ipc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "alephwm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aleph-config",
  "aleph-core",

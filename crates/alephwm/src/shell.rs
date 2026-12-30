@@ -306,6 +306,7 @@ impl Aleph {
             Ok(config) => {
                 let old = self.config().input.keyboard.clone();
                 self.world.set_config(Arc::new(config));
+                self.apply_screen_settings();
                 self.reconfigure_devices();
                 self.reconfigure_keyboard(&old);
                 self.world_event(aleph_ipc::Event::ConfigReloaded { error: None });

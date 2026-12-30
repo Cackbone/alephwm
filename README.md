@@ -82,7 +82,8 @@ which also tells D-Bus services and systemd user units about the session
 (`WAYLAND_DISPLAY`, `XDG_CURRENT_DESKTOP=alephwm`, …).
 
 Screens are set up from `[[output]]` sections, matched by connector name (`DP-1`,
-`HDMI-A-2`, `eDP-1`, as the kernel names them):
+`HDMI-A-2`, `eDP-1`, as the kernel names them). A reload moves and rescales the screens
+plugged in; a new mode or rotation applies when the screen is plugged in again:
 
 ```toml
 [[output]]

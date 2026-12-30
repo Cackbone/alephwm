@@ -30,6 +30,7 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{UdevBackend, UdevEvent, all_gpus, primary_gpu};
+use smithay::desktop::layer_map_for_output;
 use smithay::input::pointer::{CursorImageStatus, RelativeMotionEvent};
 use smithay::output::{Mode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -38,7 +39,10 @@ use smithay::reexports::drm::control::{ModeTypeFlags, connector, crtc};
 use smithay::reexports::input::{self as libinput, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::reexports::wayland_server::Display;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{DeviceFd, Point, Rectangle, Transform};
+use smithay::wayland::compositor::{SurfaceData, send_surface_state};
+use smithay::wayland::fractional_scale::with_fractional_scale;
 use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 
 use aleph_config::MouseInput;
@@ -324,6 +328,63 @@ impl Aleph {
             None => self.screens.push(screen),
         }
         self.apply_effects();
+        self.redraw = true;
+    }
+
+    /// Plugged-in screens take the position and scale the configuration now gives them, as
+    /// they did when they connected (on a configuration reload). A screen with no position
+    /// set keeps its place. Only real screens: those drawn side by side in a window or
+    /// headless keep theirs.
+    pub fn apply_screen_settings(&mut self) {
+        if !matches!(self.backend, Backend::Udev(_)) {
+            return;
+        }
+        let mut changed = Vec::new();
+        for screen in self.screens.iter_mut().filter(|s| s.plugged()) {
+            let wanted = self.world.config().outputs.iter().find(|o| o.name == screen.identity.connector);
+            let scale = wanted.and_then(|w| w.scale).unwrap_or(1.0);
+            let Some(mode) = screen.output.current_mode() else { continue };
+            let pixels = screen.output.current_transform().transform_size(mode.size);
+            let (x, y) = wanted
+                .and_then(|w| w.position)
+                .map_or((screen.layout.x, screen.layout.y), |[x, y]| (x as f64, y as f64));
+            let layout = aleph_core::Rect::new(x, y, pixels.w as f64 / scale, pixels.h as f64 / scale);
+            if layout == screen.layout && scale == screen.scale {
+                continue;
+            }
+            tracing::info!(screen = screen.identity.connector, ?layout, scale, "screen moved or rescaled");
+            screen.layout = layout;
+            screen.scale = scale;
+            screen.draw = scale;
+            screen.grid = None;
+            screen.output.change_current_state(
+                None,
+                None,
+                Some(Scale::Fractional(scale)),
+                Some((x as i32, y as i32).into()),
+            );
+            self.world.output_changed(screen.id, layout, scale);
+            changed.push((screen.output.clone(), scale));
+        }
+        for (output, scale) in changed {
+            // its bars and windows learn the new scale; the bars are laid out again
+            let int_scale = scale.ceil() as i32;
+            let tell = |surface: &WlSurface, states: &SurfaceData| {
+                with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+                send_surface_state(surface, states, int_scale, Transform::Normal);
+            };
+            {
+                let mut map = layer_map_for_output(&output);
+                map.arrange();
+                for layer in map.layers() {
+                    layer.with_surfaces(tell);
+                }
+            }
+            for win in self.windows.iter().filter(|w| w.shown_on.as_ref() == Some(&output)) {
+                win.window.with_surfaces(tell);
+            }
+            self.layers_changed(&output);
+        }
         self.redraw = true;
     }
 
